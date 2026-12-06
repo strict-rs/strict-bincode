@@ -32,6 +32,33 @@ The main compatibility mappings are:
 
 For new code, prefer `config::standard()` with the native encode/decode functions or the functions under `bincode::serde`.
 
+## Serialize the payload protected by a lock
+
+With the strict fork's native codecs, acquire the lock in the caller and pass the guarded payload to the encoder. The caller chooses how to handle lock poisoning and how long to hold the guard. If encoding writes to a slow destination, take a snapshot under the lock and release the guard before writing when the application permits it. The previous native lock codecs wrote the payload's bytes, so existing bytes decode directly into the payload type. Construct any new lock in the caller after decoding.
+
+```rust
+# #[cfg(feature = "std")]
+# fn main() -> Result<(), Box<dyn core::error::Error>> {
+use std::io;
+use std::sync::Mutex;
+
+let protected = Mutex::new(42_u32);
+let config = bincode::config::standard();
+let bytes = {
+    let payload = protected.lock().map_err(|_| io::Error::other("source lock poisoned"))?;
+    bincode::encode_to_vec(&*payload, config)?
+};
+
+let (payload, _) = bincode::decode_from_slice::<u32, _>(&bytes, config)?;
+let restored = Mutex::new(payload);
+# let restored_payload = restored.into_inner().map_err(|_| io::Error::other("new lock poisoned"))?;
+# strict_test_support::ensure_eq(restored_payload, 42, "the caller restores the protected payload").map(drop)?;
+# Ok(())
+# }
+# #[cfg(not(feature = "std"))]
+# fn main() {}
+```
+
 Configuration builder names differ from bincode 1 as follows:
 
 - `.with_limit(n)` has been changed to `.with_limit::<n>()`.

@@ -17,3 +17,9 @@ proc-macro = true
 
 [dependencies]
 virtue = { workspace = true }
+
+[dev-dependencies]
+strict-test-support.workspace = true
+
+[lints]
+workspace = true

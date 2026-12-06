@@ -1,115 +1,44 @@
+//! Measure variable-width integer decoding from slices and buffered readers.
+
+use core::hint::black_box;
+use std::io::BufReader;
+
+use bincode::Decode;
+use bincode::Encode;
 use bincode::config;
+use bincode::error::EncodeError;
 use criterion::Criterion;
-use criterion::criterion_group;
-use criterion::criterion_main;
-use rand::RngExt;
+use rand::RngExt as _;
+use rand::distr::uniform;
 
-fn slice_varint_u8(c: &mut Criterion) {
+/// Compare the slice and buffered reader using the same encoded integer distribution.
+fn integer_readers<T: Decode<()> + Encode + uniform::SampleUniform + PartialOrd + Copy>(
+  criterion: &mut Criterion,
+  label: &str,
+  limit: T,
+  zero: T,
+) -> Result<(), EncodeError> {
   let mut rng = rand::rng();
-  let input: Vec<u8> = (0..10_000).map(|_| rng.random_range(0..u8::MAX)).collect();
+  let input: Vec<T> = (0..10_000).map(|_| rng.random_range(zero..limit)).collect();
   let config = config::standard();
-  let bytes = bincode::encode_to_vec(input, config).unwrap();
-
-  c.bench_function("slice_varint_u8", |b| {
-    b.iter(|| {
-      let _: (Vec<u8>, usize) = bincode::decode_from_slice(&bytes, config).unwrap();
+  let bytes = bincode::encode_to_vec(input, config)?;
+  let _: &mut Criterion = criterion
+    .bench_function(&format!("slice_varint_{label}"), |bencher| {
+      bencher.iter(|| black_box(bincode::decode_from_slice::<Vec<T>, _>(black_box(&bytes), config)));
     })
-  });
+    .bench_function(&format!("bufreader_varint_{label}"), |bencher| {
+      bencher.iter(|| black_box(bincode::decode_from_reader::<Vec<T>, _, _>(BufReader::new(black_box(bytes.as_slice())), config)));
+    });
+  Ok(())
 }
 
-fn slice_varint_u16(c: &mut Criterion) {
-  let mut rng = rand::rng();
-  let input: Vec<u16> = (0..10_000).map(|_| rng.random_range(0..u16::MAX)).collect();
-  let config = config::standard();
-  let bytes = bincode::encode_to_vec(input, config).unwrap();
-
-  c.bench_function("slice_varint_u16", |b| {
-    b.iter(|| {
-      let _: (Vec<u16>, usize) = bincode::decode_from_slice(&bytes, config).unwrap();
-    })
-  });
+fn main() -> Result<(), EncodeError> {
+  let mut criterion = Criterion::default().configure_from_args();
+  integer_readers(&mut criterion, "u8", u8::MAX, 0)?;
+  integer_readers(&mut criterion, "u16", u16::MAX, 0)?;
+  integer_readers(&mut criterion, "u32", u32::MAX, 0)?;
+  integer_readers(&mut criterion, "u64", u64::MAX, 0)?;
+  criterion.final_summary();
+  drop(criterion);
+  Ok(())
 }
-
-fn slice_varint_u32(c: &mut Criterion) {
-  let mut rng = rand::rng();
-  let input: Vec<u32> = (0..10_000).map(|_| rng.random_range(0..u32::MAX)).collect();
-  let config = config::standard();
-  let bytes = bincode::encode_to_vec(input, config).unwrap();
-
-  c.bench_function("slice_varint_u32", |b| {
-    b.iter(|| {
-      let _: (Vec<u32>, usize) = bincode::decode_from_slice(&bytes, config).unwrap();
-    })
-  });
-}
-
-fn slice_varint_u64(c: &mut Criterion) {
-  let mut rng = rand::rng();
-  let input: Vec<u64> = (0..10_000).map(|_| rng.random_range(0..u64::MAX)).collect();
-  let config = config::standard();
-  let bytes = bincode::encode_to_vec(input, config).unwrap();
-
-  c.bench_function("slice_varint_u64", |b| {
-    b.iter(|| {
-      let _: (Vec<u64>, usize) = bincode::decode_from_slice(&bytes, config).unwrap();
-    })
-  });
-}
-
-fn bufreader_varint_u8(c: &mut Criterion) {
-  let mut rng = rand::rng();
-  let input: Vec<u8> = (0..10_000).map(|_| rng.random_range(0..u8::MAX)).collect();
-  let config = config::standard();
-  let bytes = bincode::encode_to_vec(input, config).unwrap();
-
-  c.bench_function("bufreader_varint_u8", |b| {
-    b.iter(|| {
-      let _: Vec<u8> = bincode::decode_from_reader(&mut std::io::BufReader::new(&bytes[..]), config).unwrap();
-    })
-  });
-}
-
-fn bufreader_varint_u16(c: &mut Criterion) {
-  let mut rng = rand::rng();
-  let input: Vec<u16> = (0..10_000).map(|_| rng.random_range(0..u16::MAX)).collect();
-  let config = config::standard();
-  let bytes = bincode::encode_to_vec(input, config).unwrap();
-
-  c.bench_function("bufreader_varint_u16", |b| {
-    b.iter(|| {
-      let _: Vec<u16> = bincode::decode_from_reader(&mut std::io::BufReader::new(&bytes[..]), config).unwrap();
-    })
-  });
-}
-
-fn bufreader_varint_u32(c: &mut Criterion) {
-  let mut rng = rand::rng();
-  let input: Vec<u32> = (0..10_000).map(|_| rng.random_range(0..u32::MAX)).collect();
-  let config = config::standard();
-  let bytes = bincode::encode_to_vec(input, config).unwrap();
-
-  c.bench_function("bufreader_varint_u32", |b| {
-    b.iter(|| {
-      let _: Vec<u32> = bincode::decode_from_reader(&mut std::io::BufReader::new(&bytes[..]), config).unwrap();
-    })
-  });
-}
-
-fn bufreader_varint_u64(c: &mut Criterion) {
-  let mut rng = rand::rng();
-  let input: Vec<u64> = (0..10_000).map(|_| rng.random_range(0..u64::MAX)).collect();
-  let config = config::standard();
-  let bytes = bincode::encode_to_vec(input, config).unwrap();
-
-  c.bench_function("bufreader_varint_u64", |b| {
-    b.iter(|| {
-      let _: Vec<u64> = bincode::decode_from_reader(&mut std::io::BufReader::new(&bytes[..]), config).unwrap();
-    })
-  });
-}
-
-criterion_group!(
-  benches, slice_varint_u8, slice_varint_u16, slice_varint_u32, slice_varint_u64, bufreader_varint_u8, bufreader_varint_u16,
-  bufreader_varint_u32, bufreader_varint_u64,
-);
-criterion_main!(benches);

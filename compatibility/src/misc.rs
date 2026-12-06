@@ -1,73 +1,80 @@
-#[test]
-fn test() {
-  super::test_same((1,));
-  super::test_same(TupleS(2.0, 3.0, 4.0));
-  super::test_same(Option::<u32>::Some(5));
-  super::test_same(Option::<u32>::None);
-  super::test_same(Result::<u32, u8>::Ok(5));
-  super::test_same(Result::<u32, u8>::Err(5));
-  super::test_same(std::net::Ipv4Addr::LOCALHOST);
-  super::test_same(std::net::Ipv6Addr::LOCALHOST);
+/// Generate one native observation per distinct fixture type.
+macro_rules! compatibility_cases {
+  ($($name:ident => $fixture:expr);+ $(;)?) => {
+    $(
+      #[test]
+      fn $name() -> Result<(), Box<strict_test_support::PredicateFailure<impl core::fmt::Debug>>> {
+        super::test_same($fixture).map(drop)
+      }
+    )+
+  };
 }
 
+compatibility_cases! {
+  single_element_tuple => (1,);
+  tuple_struct_fields => TupleS(2.0, 3.0, 4.0);
+  present_option => Option::<u32>::Some(5);
+  absent_option => Option::<u32>::None;
+  successful_result => Result::<u32, u8>::Ok(5);
+  failed_result => Result::<u32, u8>::Err(5);
+  ipv4_address => net::Ipv4Addr::LOCALHOST;
+  ipv6_address => net::Ipv6Addr::LOCALHOST;
+}
+
+use core::fmt::Debug;
+use std::net;
+
 #[test]
-fn test_arrays() {
-  // serde is known to be weird with arrays
-  // Arrays of length 32 and less are encoded as tuples, but arrays 33 and up are encoded as slices
-  // we need to make sure we're compatible with this
-  super::test_same([0u8; 0]);
-  super::test_same([1u8; 1]);
-  super::test_same([1u8, 2]);
-  super::test_same([1u8, 2, 3]);
-  super::test_same([1u8, 2, 3, 4]);
-  super::test_same([1u8, 2, 3, 4, 5]);
-  super::test_same([1u8, 2, 3, 4, 5, 6]);
-  super::test_same([1u8, 2, 3, 4, 5, 6, 7]);
-  super::test_same([1u8, 2, 3, 4, 5, 6, 7, 8]);
-  super::test_same([1u8, 2, 3, 4, 5, 6, 7, 8, 9]);
-  super::test_same([1u8, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
-  super::test_same([1u8, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
-  super::test_same([1u8, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
-  super::test_same([1u8, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
-  super::test_same([1u8, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
-  super::test_same([1u8, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
-  super::test_same([1u8, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
-  super::test_same([1u8, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]);
-  super::test_same([1u8, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]);
-  super::test_same([1u8, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]);
-  super::test_same([1u8, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
-  super::test_same([1u8, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]);
-  super::test_same([1u8, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22]);
-  super::test_same([
-    1u8, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
-  ]);
-  super::test_same([
-    1u8, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
-  ]);
-  super::test_same([
-    1u8, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25,
-  ]);
-  super::test_same([
-    1u8, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26,
-  ]);
-  super::test_same([
-    1u8, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27,
-  ]);
-  super::test_same([
-    1u8, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28,
-  ]);
-  super::test_same([
-    1u8, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29,
-  ]);
-  super::test_same([
-    1u8, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30,
-  ]);
-  super::test_same([
-    1u8, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31,
-  ]);
-  super::test_same([
-    1u8, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32,
-  ]);
+fn empty_array_has_no_payload() -> Result<(), Box<strict_test_support::PredicateFailure<impl Debug>>> {
+  super::test_same([0_u8; 0]).map(drop)
+}
+
+/// Serde encodes arrays up to length 32 as tuples. Cover each supported arity in wire order.
+macro_rules! array_cases {
+  ($($test:ident => $len:literal);+ $(;)?) => {
+    $(
+      #[test]
+      fn $test() -> Result<(), Box<strict_test_support::PredicateFailure<impl core::fmt::Debug>>> {
+        let fixture: [u8; $len] = core::array::from_fn(|index| u8::try_from(index.saturating_add(1)).unwrap_or_default());
+        super::test_same(fixture).map(drop)
+      }
+    )+
+  };
+}
+
+array_cases! {
+  array_1 => 1;
+  array_2 => 2;
+  array_3 => 3;
+  array_4 => 4;
+  array_5 => 5;
+  array_6 => 6;
+  array_7 => 7;
+  array_8 => 8;
+  array_9 => 9;
+  array_10 => 10;
+  array_11 => 11;
+  array_12 => 12;
+  array_13 => 13;
+  array_14 => 14;
+  array_15 => 15;
+  array_16 => 16;
+  array_17 => 17;
+  array_18 => 18;
+  array_19 => 19;
+  array_20 => 20;
+  array_21 => 21;
+  array_22 => 22;
+  array_23 => 23;
+  array_24 => 24;
+  array_25 => 25;
+  array_26 => 26;
+  array_27 => 27;
+  array_28 => 28;
+  array_29 => 29;
+  array_30 => 30;
+  array_31 => 31;
+  array_32 => 32;
 }
 
 #[derive(bincode::Encode, bincode::Decode, serde::Serialize, serde::Deserialize, Debug, PartialEq)]

@@ -3,6 +3,7 @@
 // License: Openraft is licensed under the terms of the MIT License or the Apache License 2.0, at
 // your choosing.
 
+use core::fmt::Debug;
 use std::collections::BTreeSet;
 
 use rand::RngExt;
@@ -10,7 +11,7 @@ use rand::RngExt;
 type NodeId = u64;
 
 #[derive(bincode::Encode, bincode::Decode, serde::Serialize, serde::Deserialize, Debug, PartialEq, Eq)]
-pub struct Membership {
+struct Membership {
   /// learners set
   learners: BTreeSet<NodeId>,
 
@@ -22,17 +23,22 @@ pub struct Membership {
 }
 
 #[test]
-pub fn test() {
+fn test() -> Result<(), Box<strict_test_support::PredicateFailure<impl Debug>>> {
   let mut rng = rand::rng();
-  for _ in 0..1000 {
+  (0..1000).try_for_each(|_| {
     crate::test_same(Membership {
       learners:    random_btreeset(&mut rng),
       configs:     vec_random_btreeset(&mut rng),
       all_members: random_btreeset(&mut rng),
-    });
-  }
+    })
+    .map(drop)
+  })
 }
 
+#[allow(
+  clippy::single_call_fn,
+  reason = "owns the population of randomized membership configuration sets"
+)]
 fn vec_random_btreeset(rng: &mut impl RngExt) -> Vec<BTreeSet<NodeId>> {
   let mut vec = Vec::with_capacity(10);
   for _ in 0..rng.random_range(0..10) {
@@ -44,8 +50,8 @@ fn vec_random_btreeset(rng: &mut impl RngExt) -> Vec<BTreeSet<NodeId>> {
 fn random_btreeset(rng: &mut impl RngExt) -> BTreeSet<NodeId> {
   let mut set = BTreeSet::new();
   for _ in 0..rng.random_range(0..100) {
-    let v = rng.random();
-    set.insert(v);
+    let node = rng.random();
+    let _inserted = set.insert(node);
   }
   set
 }

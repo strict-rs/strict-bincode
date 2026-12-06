@@ -1,3 +1,5 @@
+<!-- Do not edit; generated file. -->
+
 # Bincode
 <img align="right" src="./logo.svg" />
 

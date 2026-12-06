@@ -1,0 +1,41 @@
+error: Should be a literal str
+ --> tests/ui/derive_attributes_fail.rs:2:19
+  |
+2 | #[bincode(crate = 42)]
+  |                   ^^
+
+error: Unknown field attribute
+ --> tests/ui/derive_attributes_fail.rs:6:11
+  |
+6 | #[bincode(encode_bound = "T: Copy")]
+  |           ^^^^^^^^^^^^
+
+error: Invalid code passed to `StreamBuilder::push_parsed`: PushParseError { error: LexError("this file contains an unclosed delimiter"), code: "[" }
+  --> tests/ui/derive_attributes_fail.rs:10:27
+   |
+10 | #[bincode(decode_bounds = "[")]
+   |                           ^^^
+
+error: Unknown field attribute
+  --> tests/ui/derive_attributes_fail.rs:15:13
+   |
+15 |   #[bincode(serde)]
+   |             ^^^^^
+
+error: Unknown field attribute
+  --> tests/ui/derive_attributes_fail.rs:21:13
+   |
+21 |   #[bincode(with_serde = "true")]
+   |             ^^^^^^^^^^
+
+error: Unknown field attribute
+  --> tests/ui/derive_attributes_fail.rs:26:11
+   |
+26 | #[bincode(with_serde)]
+   |           ^^^^^^^^^^
+
+error: Expected `,`
+  --> tests/ui/derive_attributes_fail.rs:30:31
+   |
+30 | #[bincode(crate = "::bincode" bounds = "T: Copy")]
+   |                               ^^^^^^

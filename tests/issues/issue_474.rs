@@ -2,21 +2,26 @@
 
 extern crate std;
 
+use core::fmt::Debug;
 use std::collections::HashMap;
 use std::prelude::rust_2021::*;
 
+use bincode::config as bincode_config;
+use bincode::error::DecodeError;
+use bincode::error::EncodeError;
+use bincode::serde as bincode_serde;
 use chrono::DateTime;
 use chrono::Utc;
 use serde::de::DeserializeOwned;
 use uuid::Uuid;
 
 #[derive(serde_derive::Serialize, serde_derive::Deserialize, PartialEq, Eq, Debug)]
-pub struct MyStruct {
+struct MyStruct {
   name: String,
 }
 
 #[derive(serde_derive::Serialize, serde_derive::Deserialize, PartialEq, Eq, Debug)]
-pub struct CustomerTest {
+struct CustomerTest {
   pub id:            Option<Uuid>,
   pub email_address: Option<String>,
   pub is_active:     Option<bool>,
@@ -24,69 +29,74 @@ pub struct CustomerTest {
 }
 
 #[test]
-fn test() {
-  let test = MyStruct {
+fn serde_cache_roundtrips_structures_with_optional_fields() -> Result<(), Box<strict_test_support::PredicateFailure<impl Debug>>> {
+  let simple = MyStruct {
     name: "Test Value".into()
   };
   let cache_id = Uuid::nil();
-  let cache = MemCache::default();
+  let mut cache = MemCache::default();
 
-  cache.set_data::<MyStruct>(&cache_id, &test, 5).unwrap();
-  let model = cache.get_data::<MyStruct>(&cache_id).unwrap();
-  assert_eq!(test, model);
+  let simple_result = cache.roundtrip(cache_id, simple);
 
-  let test = CustomerTest {
+  let customer = CustomerTest {
     id:            Some(Uuid::nil()),
     email_address: Some("foo@bar".into()),
     is_active:     None,
-    date_stamp:    Some(Utc::now()),
+    date_stamp:    Some(DateTime::UNIX_EPOCH),
   };
 
-  cache.set_data::<CustomerTest>(&cache_id, &test, 5).unwrap();
-  let model = cache.get_data::<CustomerTest>(&cache_id).unwrap();
-  assert_eq!(test, model);
+  let replaced = cache.roundtrip(cache_id, customer);
+  strict_test_support::ensure_that(
+    (simple_result, replaced),
+    "the Serde cache preserves both payloads across replacement",
+    |trial_subject| {
+      let (ref original_result, ref replacement_result) = *trial_subject;
+      preserves_payload(original_result) && preserves_payload(replacement_result)
+    },
+  )
+  .map(drop)
+  .map_err(Box::new)
+}
+
+type CacheRoundtrip<T> = (T, Result<(), EncodeError>, Option<Result<T, DecodeError>>);
+
+fn preserves_payload<T: PartialEq>(trial: &CacheRoundtrip<T>) -> bool {
+  matches!(*trial, (ref original, Ok(()), Some(Ok(ref restored))) if restored == original)
 }
 
 #[derive(Default)]
 struct MemCache {
-  cache: std::sync::RwLock<HashMap<Uuid, CacheItem>>,
+  cache: HashMap<Uuid, Vec<u8>>,
 }
 
 impl MemCache {
-  fn set_data<T>(&self, key: &Uuid, cache_data: &T, expire_seconds: i64) -> Result<(), bincode::error::EncodeError>
+  fn roundtrip<T>(&mut self, key: Uuid, payload: T) -> CacheRoundtrip<T>
+  where
+    T: Send + Sync + serde::Serialize + DeserializeOwned,
+  {
+    let stored = self.set_data(key, &payload);
+    let loaded = stored.is_ok().then(|| self.get_data(key));
+    (payload, stored, loaded)
+  }
+
+  fn set_data<T>(&mut self, key: Uuid, payload: &T) -> Result<(), EncodeError>
   where
     T: Send + Sync + serde::Serialize,
   {
-    let config = bincode::config::standard();
-    let mut guard = self.cache.write().unwrap();
+    let config = bincode_config::standard();
 
-    let encoded = bincode::serde::encode_to_vec(cache_data, config)?;
-    let cache_item = CacheItem::new(encoded, expire_seconds);
-
-    guard.insert(*key, cache_item);
+    let encoded = bincode_serde::encode_to_vec(payload, config)?;
+    drop(self.cache.insert(key, encoded));
     Ok(())
   }
 
-  fn get_data<T>(&self, key: &Uuid) -> Result<T, bincode::error::DecodeError>
+  fn get_data<T>(&self, key: Uuid) -> Result<T, DecodeError>
   where
     T: Send + Sync + DeserializeOwned,
   {
-    let config = bincode::config::standard();
-    let guard = self.cache.read().unwrap();
-    let cache_item = guard.get(key).unwrap();
-    let (decoded, _len): (T, usize) = bincode::serde::decode_from_slice(&cache_item.payload[..], config)?;
+    let config = bincode_config::standard();
+    let wire = self.cache.get(&key).ok_or(DecodeError::Other("cache entry is missing"))?;
+    let (decoded, _len): (T, usize) = bincode_serde::decode_from_slice(wire, config)?;
     Ok(decoded)
-  }
-}
-
-struct CacheItem {
-  payload: Vec<u8>,
-}
-
-impl CacheItem {
-  fn new(payload: Vec<u8>, _expire_seconds: i64) -> Self {
-    Self {
-      payload,
-    }
   }
 }

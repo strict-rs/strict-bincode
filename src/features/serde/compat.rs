@@ -3,14 +3,31 @@
 //! This module provides the convenience functions and `Options` builder pattern
 //! from bincode v1.3.3, built on top of bincode's current native architecture.
 
+#[cfg(feature = "alloc")]
+use alloc::vec::Vec;
+#[cfg(feature = "std")]
+use std::io::Read;
+#[cfg(feature = "std")]
+use std::io::Write;
+
+use ::serde::Serialize;
+use ::serde::de::DeserializeOwned;
+use ::serde::de::DeserializeSeed;
+
+use super::de_borrowed::BorrowedSerdeDecoder;
 use crate::config::Config;
 use crate::config::Configuration;
 use crate::config::LittleEndian;
 use crate::config::NoLimit;
 use crate::config::RejectTrailing;
 use crate::config::Varint;
-use crate::de::BorrowDecoder;
+use crate::config::legacy;
+use crate::config::standard;
+use crate::de::BorrowDecoder as _;
 use crate::de::read::Reader;
+#[cfg(feature = "alloc")]
+use crate::enc::unsigned_pointer_wire;
+use crate::enc::write::SizeWriter;
 use crate::error::DecodeError;
 use crate::error::EncodeError;
 
@@ -40,8 +57,9 @@ pub type DefaultOptions = Configuration<LittleEndian, Varint, NoLimit, RejectTra
 /// let bytes = bincode::options().with_big_endian().serialize(&val).unwrap();
 /// # }
 /// ```
-pub fn options() -> DefaultOptions {
-  crate::config::standard().reject_trailing_bytes()
+#[must_use]
+pub const fn options() -> DefaultOptions {
+  standard().reject_trailing_bytes()
 }
 
 // ---------------------------------------------------------------------------
@@ -51,61 +69,81 @@ pub fn options() -> DefaultOptions {
 /// Serialize a value using the legacy configuration (fixint + little-endian).
 ///
 /// This is equivalent to bincode v1's `bincode::serialize()`.
+///
+/// # Errors
+/// Returns the Serde serialization error.
 #[cfg(feature = "alloc")]
 #[cfg_attr(docsrs, doc(cfg(feature = "alloc")))]
-pub fn serialize<T: ::serde::Serialize>(value: &T) -> Result<alloc::vec::Vec<u8>, EncodeError> {
-  super::encode_to_vec(value, crate::config::legacy())
+pub fn serialize<T: Serialize>(payload: &T) -> Result<Vec<u8>, EncodeError> {
+  super::encode_to_vec(payload, legacy())
 }
 
 /// Serialize a value into a writer using the legacy configuration.
 ///
 /// This is equivalent to bincode v1's `bincode::serialize_into()`.
+///
+/// # Errors
+/// Returns the first serialization or standard I/O write error.
 #[cfg(feature = "std")]
 #[cfg_attr(docsrs, doc(cfg(feature = "std")))]
-pub fn serialize_into<W: std::io::Write, T: ::serde::Serialize>(mut writer: W, value: &T) -> Result<(), EncodeError> {
-  super::encode_into_std_write(value, &mut writer, crate::config::legacy())?;
-  Ok(())
+pub fn serialize_into<W: Write, T: Serialize>(mut writer: W, payload: &T) -> Result<(), EncodeError> {
+  super::encode_into_std_write(payload, &mut writer, legacy()).map(drop)
 }
 
 /// Compute the serialized size of a value using the legacy configuration.
 ///
 /// This is equivalent to bincode v1's `bincode::serialized_size()`.
-pub fn serialized_size<T: ::serde::Serialize>(value: &T) -> Result<u64, EncodeError> {
-  let mut size_writer = crate::enc::write::SizeWriter::default();
-  super::encode_into_writer(value, &mut size_writer, crate::config::legacy())?;
-  Ok(size_writer.bytes_written as u64)
+///
+/// # Errors
+/// Returns a serialization error or an error if the encoded size exceeds the counter's range.
+pub fn serialized_size<T: Serialize>(payload: &T) -> Result<u64, EncodeError> {
+  let mut size_writer = SizeWriter::default();
+  super::encode_into_writer(payload, &mut size_writer, legacy())?;
+  Ok(unsigned_pointer_wire(size_writer.bytes_written))
 }
 
 /// Deserialize a value from a byte slice using the legacy configuration.
 ///
 /// This is equivalent to bincode v1's `bincode::deserialize()`.
 /// Trailing bytes are allowed (matching v1 behavior).
+///
+/// # Errors
+/// Returns a decode error if the prefix does not contain a complete value of `T`.
 pub fn deserialize<'a, T: ::serde::Deserialize<'a>>(bytes: &'a [u8]) -> Result<T, DecodeError> {
-  let (val, _) = super::borrow_decode_from_slice(bytes, crate::config::legacy())?;
-  Ok(val)
+  let (decoded, _) = super::borrow_decode_from_slice(bytes, legacy())?;
+  Ok(decoded)
 }
 
-/// Deserialize a value from a `std::io::Read` implementor using the legacy configuration.
+/// Deserialize a value from a `Read` implementor using the legacy configuration.
 ///
 /// This is equivalent to bincode v1's `bincode::deserialize_from()`.
+///
+/// # Errors
+/// Returns the first deserialization or standard I/O read error.
 #[cfg(feature = "std")]
 #[cfg_attr(docsrs, doc(cfg(feature = "std")))]
-pub fn deserialize_from<R: std::io::Read, T: ::serde::de::DeserializeOwned>(mut reader: R) -> Result<T, DecodeError> {
-  super::decode_from_std_read(&mut reader, crate::config::legacy())
+pub fn deserialize_from<R: Read, T: DeserializeOwned>(mut reader: R) -> Result<T, DecodeError> {
+  super::decode_from_std_read(&mut reader, legacy())
 }
 
 /// Deserialize a value from a [`Reader`] using the legacy configuration.
 ///
 /// This is the bincode [`Reader`] counterpart to v1's `bincode::deserialize_from_custom()`.
-pub fn deserialize_from_reader<R: Reader, T: ::serde::de::DeserializeOwned>(reader: R) -> Result<T, DecodeError> {
-  super::decode_from_reader(reader, crate::config::legacy())
+///
+/// # Errors
+/// Returns the first deserialization error or error reported by the native reader.
+pub fn deserialize_from_reader<R: Reader, T: DeserializeOwned>(reader: R) -> Result<T, DecodeError> {
+  super::decode_from_reader(reader, legacy())
 }
 
 /// Deserialize a value in place from a byte slice using the legacy configuration.
 ///
 /// Trailing bytes are allowed (matching v1 behavior).
+///
+/// # Errors
+/// Returns the Serde decode error if decoding into `place` fails.
 pub fn deserialize_in_place<'a, T: ::serde::Deserialize<'a>>(bytes: &'a [u8], place: &mut T) -> Result<(), DecodeError> {
-  let mut serde_decoder = super::de_borrowed::BorrowedSerdeDecoder::from_slice(bytes, crate::config::legacy(), ());
+  let mut serde_decoder = BorrowedSerdeDecoder::from_slice(bytes, legacy(), ());
   ::serde::Deserialize::deserialize_in_place(serde_decoder.as_deserializer(), place)
 }
 
@@ -152,99 +190,110 @@ pub fn deserialize_in_place<'a, T: ::serde::Deserialize<'a>>(bytes: &'a [u8], pl
 /// ```
 pub trait Options: Config + Sized {
   /// Serialize a value to a `Vec<u8>`.
+  ///
+  /// # Errors
+  /// Returns any serialization failure produced while encoding the value with these options.
   #[cfg(feature = "alloc")]
-  fn serialize<T: ::serde::Serialize>(&self, value: &T) -> Result<alloc::vec::Vec<u8>, EncodeError> {
-    super::encode_to_vec(value, *self)
+  fn serialize<T: Serialize>(&self, payload: &T) -> Result<Vec<u8>, EncodeError> {
+    super::encode_to_vec(payload, *self)
   }
 
-  /// Serialize a value into a `std::io::Write` implementor.
+  /// Serialize a value into a `Write` implementor.
+  ///
+  /// # Errors
+  /// Returns the error from the serializer or the destination writer.
   #[cfg(feature = "std")]
-  fn serialize_into<W: std::io::Write, T: ::serde::Serialize>(&self, mut writer: W, value: &T) -> Result<(), EncodeError> {
-    super::encode_into_std_write(value, &mut writer, *self)?;
-    Ok(())
+  fn serialize_into<W: Write, T: Serialize>(&self, mut writer: W, payload: &T) -> Result<(), EncodeError> {
+    super::encode_into_std_write(payload, &mut writer, *self).map(drop)
   }
 
   /// Compute the serialized size of a value in bytes.
-  fn serialized_size<T: ::serde::Serialize>(&self, value: &T) -> Result<u64, EncodeError> {
-    let mut size_writer = crate::enc::write::SizeWriter::default();
-    super::encode_into_writer(value, &mut size_writer, *self)?;
-    Ok(size_writer.bytes_written as u64)
+  ///
+  /// # Errors
+  /// Returns a serializer error or an overflow in the byte counter.
+  fn serialized_size<T: Serialize>(&self, payload: &T) -> Result<u64, EncodeError> {
+    let mut size_writer = SizeWriter::default();
+    super::encode_into_writer(payload, &mut size_writer, *self)?;
+    Ok(unsigned_pointer_wire(size_writer.bytes_written))
   }
 
   /// Deserialize a value from a byte slice.
   ///
-  /// If this config rejects trailing bytes, an error is returned when not all
-  /// bytes in the slice are consumed.
+  /// # Errors
+  /// Returns a value decode error or rejects an unconsumed suffix when configured to do so.
   fn deserialize<'a, T: ::serde::Deserialize<'a>>(&self, bytes: &'a [u8]) -> Result<T, DecodeError> {
-    let (val, bytes_read) = super::borrow_decode_from_slice(bytes, *self)?;
-    if self.reject_trailing() && bytes_read != bytes.len() {
-      return Err(DecodeError::Other("Slice had bytes remaining after deserialization"));
-    }
-    Ok(val)
+    let (decoded, bytes_read) = super::borrow_decode_from_slice(bytes, *self)?;
+    check_trailing_bytes(self.reject_trailing(), bytes.len().saturating_sub(bytes_read))?;
+    Ok(decoded)
   }
 
   /// Deserialize a value from a byte slice using a `DeserializeSeed`.
   ///
-  /// If this config rejects trailing bytes, an error is returned when not all
-  /// bytes in the slice are consumed.
-  fn deserialize_seed<'a, T: ::serde::de::DeserializeSeed<'a>>(&self, seed: T, bytes: &'a [u8]) -> Result<T::Value, DecodeError> {
-    let (val, bytes_read) = super::seed_decode_from_slice(seed, bytes, *self)?;
-    if self.reject_trailing() && bytes_read != bytes.len() {
-      return Err(DecodeError::Other("Slice had bytes remaining after deserialization"));
-    }
-    Ok(val)
+  /// # Errors
+  /// Returns the seed's decode error or an error for trailing bytes under a rejecting
+  /// configuration.
+  fn deserialize_seed<'a, T: DeserializeSeed<'a>>(&self, seed: T, bytes: &'a [u8]) -> Result<T::Value, DecodeError> {
+    let (decoded, bytes_read) = super::seed_decode_from_slice(seed, bytes, *self)?;
+    check_trailing_bytes(self.reject_trailing(), bytes.len().saturating_sub(bytes_read))?;
+    Ok(decoded)
   }
 
-  /// Deserialize a value from a `std::io::Read` implementor.
+  /// Deserialize a value from a `Read` implementor.
+  ///
+  /// # Errors
+  /// Returns the first standard I/O or Serde decode failure.
   #[cfg(feature = "std")]
-  fn deserialize_from<R: std::io::Read, T: ::serde::de::DeserializeOwned>(&self, mut reader: R) -> Result<T, DecodeError> {
+  fn deserialize_from<R: Read, T: DeserializeOwned>(&self, mut reader: R) -> Result<T, DecodeError> {
     super::decode_from_std_read(&mut reader, *self)
   }
 
-  /// Deserialize a value from a `std::io::Read` implementor using a `DeserializeSeed`.
+  /// Deserialize a value from a `Read` implementor using a `DeserializeSeed`.
+  ///
+  /// # Errors
+  /// Returns a failure from the seed or its I/O source.
   #[cfg(feature = "std")]
-  fn deserialize_from_seed<'a, R: std::io::Read, T: ::serde::de::DeserializeSeed<'a>>(
-    &self,
-    seed: T,
-    mut reader: R,
-  ) -> Result<T::Value, DecodeError> {
+  fn deserialize_from_seed<'a, R: Read, T: DeserializeSeed<'a>>(&self, seed: T, mut reader: R) -> Result<T::Value, DecodeError> {
     super::seed_decode_from_std_read(seed, &mut reader, *self)
   }
 
   /// Deserialize a value from a [`Reader`].
   ///
   /// This is the bincode [`Reader`] counterpart to v1's `deserialize_from_custom()`.
-  fn deserialize_from_reader<R: Reader, T: ::serde::de::DeserializeOwned>(&self, reader: R) -> Result<T, DecodeError> {
+  ///
+  /// # Errors
+  /// Returns the native reader's error or the deserializer's rejection of the value.
+  fn deserialize_from_reader<R: Reader, T: DeserializeOwned>(&self, reader: R) -> Result<T, DecodeError> {
     super::decode_from_reader(reader, *self)
   }
 
   /// Deserialize a value from a [`Reader`] using a `DeserializeSeed`.
-  fn deserialize_from_reader_seed<'a, R: Reader, T: ::serde::de::DeserializeSeed<'a>>(
-    &self,
-    seed: T,
-    reader: R,
-  ) -> Result<T::Value, DecodeError> {
+  ///
+  /// # Errors
+  /// Returns a reader failure or an error reported by the seed.
+  fn deserialize_from_reader_seed<'a, R: Reader, T: DeserializeSeed<'a>>(&self, seed: T, reader: R) -> Result<T::Value, DecodeError> {
     super::seed_decode_from_reader(seed, reader, *self)
   }
 
   /// Deserialize a value in place from a byte slice.
   ///
-  /// If this config rejects trailing bytes, an error is returned when not all
-  /// bytes in the slice are consumed.
+  /// # Errors
+  /// Returns an in-place decode failure or rejects any suffix disallowed by the options.
   fn deserialize_in_place<'a, T: ::serde::Deserialize<'a>>(&self, bytes: &'a [u8], place: &mut T) -> Result<(), DecodeError> {
-    let mut serde_decoder = super::de_borrowed::BorrowedSerdeDecoder::from_slice(bytes, *self, ());
+    let mut serde_decoder = BorrowedSerdeDecoder::from_slice(bytes, *self, ());
     ::serde::Deserialize::deserialize_in_place(serde_decoder.as_deserializer(), place)?;
-    if self.reject_trailing() {
-      let bytes_read = bytes.len() - serde_decoder.de.borrow_reader().slice.len();
-      if bytes_read != bytes.len() {
-        return Err(DecodeError::Other("Slice had bytes remaining after deserialization"));
-      }
-    }
-    Ok(())
+    check_trailing_bytes(self.reject_trailing(), serde_decoder.de.borrow_reader().slice.len())
   }
 }
 
 impl<C: Config> Options for C {}
+
+/// Apply the same remaining-input policy after plain, seeded, and in-place slice decoding.
+const fn check_trailing_bytes(reject: bool, remaining: usize) -> Result<(), DecodeError> {
+  if reject && remaining != 0 {
+    return Err(DecodeError::Other("Slice had bytes remaining after deserialization"));
+  }
+  Ok(())
+}
 
 #[cfg(feature = "alloc")]
 extern crate alloc;

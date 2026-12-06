@@ -1,3 +1,5 @@
+//! Concrete encoder and its writer ownership.
+
 use super::Encoder;
 use super::write::Writer;
 use crate::config::Config;
@@ -8,7 +10,7 @@ use crate::utils::Sealed;
 /// This struct should rarely be used.
 /// In most cases, prefer any of the `encode` functions.
 ///
-/// The ByteOrder that is chosen will impact the endianness that
+/// The `ByteOrder` that is chosen will impact the endianness that
 /// is used to write integers to the writer.
 ///
 /// ```
@@ -22,15 +24,18 @@ use crate::utils::Sealed;
 /// assert_eq!(encoder.into_writer().bytes_written(), 4);
 /// assert_eq!(slice, [0, 0, 0, 5]);
 /// ```
+#[derive(Debug)]
 pub struct EncoderImpl<W: Writer, C: Config> {
+  /// Destination of encoded bytes.
   writer: W,
+  /// Configuration associated with this encoder.
   config: C,
 }
 
 impl<W: Writer, C: Config> EncoderImpl<W, C> {
   /// Create a new Encoder
-  pub const fn new(writer: W, config: C) -> EncoderImpl<W, C> {
-    EncoderImpl {
+  pub const fn new(writer: W, config: C) -> Self {
+    Self {
       writer,
       config,
     }

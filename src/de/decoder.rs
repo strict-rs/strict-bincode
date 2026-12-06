@@ -1,3 +1,5 @@
+//! Concrete decoder implementation and contextual reborrowing.
+
 use super::BorrowDecoder;
 use super::Decoder;
 use super::read::BorrowReader;
@@ -11,7 +13,7 @@ use crate::utils::Sealed;
 /// This struct should rarely be used.
 /// In most cases, prefer any of the `decode` functions.
 ///
-/// The ByteOrder that is chosen will impact the endianness that
+/// The `ByteOrder` that is chosen will impact the endianness that
 /// is used to read integers out of the reader.
 ///
 /// ```
@@ -24,17 +26,22 @@ use crate::utils::Sealed;
 /// // this u32 can be any Decode
 /// let value = u32::decode(&mut decoder).unwrap();
 /// ```
+#[derive(Debug)]
 pub struct DecoderImpl<R, C: Config, Context> {
+  /// Source of encoded bytes.
   reader:     R,
+  /// Configuration associated with this decoder.
   config:     C,
+  /// Bytes reserved against the configured limit.
   bytes_read: usize,
+  /// Application state exposed to codecs.
   context:    Context,
 }
 
 impl<R: Reader, C: Config, Context> DecoderImpl<R, C, Context> {
   /// Construct a new Decoder
-  pub fn new(reader: R, config: C, context: Context) -> DecoderImpl<R, C, Context> {
-    DecoderImpl {
+  pub const fn new(reader: R, config: C, context: Context) -> Self {
+    Self {
       reader,
       config,
       bytes_read: 0,
@@ -87,8 +94,7 @@ impl<R: Reader, C: Config, Context> Decoder for DecoderImpl<R, C, Context> {
   fn unclaim_bytes_read(&mut self, n: usize) {
     // C::LIMIT is a const so this check should get compiled away
     if C::LIMIT.is_some() {
-      // We should always be claiming more than we unclaim, so this should never underflow
-      self.bytes_read -= n;
+      self.bytes_read = self.bytes_read.saturating_sub(n);
     }
   }
 
@@ -97,8 +103,12 @@ impl<R: Reader, C: Config, Context> Decoder for DecoderImpl<R, C, Context> {
   }
 }
 
+/// A decoder reborrow that shares input and byte accounting while using a new context.
+#[derive(Debug)]
 pub struct WithContext<'a, D: ?Sized, C> {
+  /// Decoder sharing the original input and byte budget.
   pub(crate) decoder: &'a mut D,
+  /// Application state scoped to this reborrow.
   pub(crate) context: C,
 }
 
@@ -128,7 +138,7 @@ impl<Context, D: Decoder + ?Sized> Decoder for WithContext<'_, D, Context> {
   }
 
   fn unclaim_bytes_read(&mut self, n: usize) {
-    self.decoder.unclaim_bytes_read(n)
+    self.decoder.unclaim_bytes_read(n);
   }
 }
 

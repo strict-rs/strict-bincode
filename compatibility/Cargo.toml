@@ -14,3 +14,9 @@ publish = false
 bincode = { workspace = true, features = ["serde"] }
 serde = { workspace = true, features = ["derive"] }
 rand = { workspace = true }
+
+[dev-dependencies]
+strict-test-support.workspace = true
+
+[lints]
+workspace = true

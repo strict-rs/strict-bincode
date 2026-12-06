@@ -8,12 +8,12 @@
 //!
 //! ```
 //! let config = bincode::config::standard()
-//!     // pick one of:
-//!     .with_big_endian()
-//!     .with_little_endian()
-//!     // pick one of:
-//!     .with_variable_int_encoding()
-//!     .with_fixed_int_encoding();
+//!   // pick one of:
+//!   .with_big_endian()
+//!   .with_little_endian()
+//!   // pick one of:
+//!   .with_variable_int_encoding()
+//!   .with_fixed_int_encoding();
 //! ```
 //!
 //! See [Configuration] for more information on the configuration options.
@@ -28,19 +28,19 @@ pub(crate) use self::internal::*;
 /// The following methods are mutually exclusive and will overwrite each other. The last call to one
 /// of these methods determines the behavior of the configuration:
 ///
-/// - [with_little_endian] and [with_big_endian]
-/// - [with_fixed_int_encoding] and [with_variable_int_encoding]
-///
-///
-/// [with_little_endian]: #method.with_little_endian
-/// [with_big_endian]: #method.with_big_endian
-/// [with_fixed_int_encoding]: #method.with_fixed_int_encoding
-/// [with_variable_int_encoding]: #method.with_variable_int_encoding
+/// - [`with_little_endian`](Self::with_little_endian) and
+///   [`with_big_endian`](Self::with_big_endian)
+/// - [`with_fixed_int_encoding`](Self::with_fixed_int_encoding) and
+///   [`with_variable_int_encoding`](Self::with_variable_int_encoding)
 #[derive(Copy, Clone, Debug)]
 pub struct Configuration<E = LittleEndian, I = Varint, L = NoLimit, T = AllowTrailing> {
+  /// Type-level byte order.
   _e: PhantomData<E>,
+  /// Type-level integer representation.
   _i: PhantomData<I>,
+  /// Type-level byte budget.
   _l: PhantomData<L>,
+  /// Type-level trailing-input policy.
   _t: PhantomData<T>,
 }
 
@@ -57,6 +57,11 @@ pub struct Configuration<E = LittleEndian, I = Varint, L = NoLimit, T = AllowTra
 /// The standard bincode configuration. By default this will be:
 /// - Little endian
 /// - Variable int encoding
+#[must_use]
+#[allow(
+  clippy::single_call_fn,
+  reason = "public constructor for Bincode's standard wire format"
+)]
 pub const fn standard() -> Configuration {
   generate()
 }
@@ -64,6 +69,7 @@ pub const fn standard() -> Configuration {
 /// Creates the "legacy" default config. This is the default config that was present in bincode 1.0
 /// - Little endian
 /// - Fixed int length encoding
+#[must_use]
 pub const fn legacy() -> Configuration<LittleEndian, Fixint, NoLimit> {
   generate()
 }
@@ -74,26 +80,54 @@ impl<E, I, L, T> Default for Configuration<E, I, L, T> {
   }
 }
 
+/// Construct the marker fields for an initial configuration.
 const fn generate<E, I, L, T>() -> Configuration<E, I, L, T> {
   Configuration {
     _e: PhantomData, _i: PhantomData, _l: PhantomData, _t: PhantomData
   }
 }
 
+/// Generate a type-state transition that replaces exactly one configuration marker.
+macro_rules! configuration_axes {
+  ($($(#[$doc:meta])* $method:ident<$replacement:ident> => [$($axis:ident),+], $changed:ident; $($retained:ident => $binding:ident),+;)+) => {
+    $(
+      $(#[$doc])*
+      const fn $method<$replacement>(self) -> Configuration<$($axis),+> {
+        let Self { $($retained: $binding),+, .. } = self;
+        Configuration { $changed: PhantomData, $($retained: $binding),+ }
+      }
+    )+
+  };
+}
+
 impl<E, I, L, T> Configuration<E, I, L, T> {
+  configuration_axes! {
+    /// Replace the byte order while retaining the other settings.
+    with_endianness<New> => [New, I, L, T], _e; _i => representation, _l => limit, _t => trailing;
+    /// Replace the integer representation while retaining the other settings.
+    with_integer_encoding<New> => [E, New, L, T], _i; _e => endianness, _l => limit, _t => trailing;
+    /// Replace the byte budget while retaining the other settings.
+    with_byte_limit<New> => [E, I, New, T], _l; _e => endianness, _i => representation, _t => trailing;
+    /// Replace the trailing-input policy while retaining the other settings.
+    with_trailing_policy<New> => [E, I, L, New], _t; _e => endianness, _i => representation, _l => limit;
+  }
+
   /// Makes bincode encode all integer types in big endian.
+  #[must_use]
   pub const fn with_big_endian(self) -> Configuration<BigEndian, I, L, T> {
-    generate()
+    self.with_endianness()
   }
 
   /// Makes bincode encode all integer types in little endian.
+  #[must_use]
   pub const fn with_little_endian(self) -> Configuration<LittleEndian, I, L, T> {
-    generate()
+    self.with_endianness()
   }
 
   /// Makes bincode encode all integer types in the native endian of the target platform.
+  #[must_use]
   pub const fn with_native_endian(self) -> Configuration<NativeEndian, I, L, T> {
-    generate()
+    self.with_endianness()
   }
 
   /// Makes bincode encode all integer types with a variable integer encoding.
@@ -153,8 +187,9 @@ impl<E, I, L, T> Configuration<E, I, L, T> {
   ///
   /// Note that u256 and the like are unsupported by this format; if and when they are added to the
   /// language, they may be supported via the extension point given by the 255 byte.
+  #[must_use]
   pub const fn with_variable_int_encoding(self) -> Configuration<E, Varint, L, T> {
-    generate()
+    self.with_integer_encoding()
   }
 
   /// Fixed-size integer encoding.
@@ -162,18 +197,21 @@ impl<E, I, L, T> Configuration<E, I, L, T> {
   /// * Fixed size integers are encoded directly
   /// * Enum discriminants are encoded as u32
   /// * Lengths and usize are encoded as u64
+  #[must_use]
   pub const fn with_fixed_int_encoding(self) -> Configuration<E, Fixint, L, T> {
-    generate()
+    self.with_integer_encoding()
   }
 
   /// Sets the byte limit to `limit`.
+  #[must_use]
   pub const fn with_limit<const N: usize>(self) -> Configuration<E, I, Limit<N>, T> {
-    generate()
+    self.with_byte_limit()
   }
 
   /// Clear the byte limit.
+  #[must_use]
   pub const fn with_no_limit(self) -> Configuration<E, I, NoLimit, T> {
-    generate()
+    self.with_byte_limit()
   }
 
   /// Reject trailing bytes when deserializing from a slice.
@@ -182,8 +220,9 @@ impl<E, I, L, T> Configuration<E, I, L, T> {
   /// will return an error if not all bytes in the slice were consumed.
   ///
   /// [`Options`]: crate::Options
+  #[must_use]
   pub const fn reject_trailing_bytes(self) -> Configuration<E, I, L, RejectTrailing> {
-    generate()
+    self.with_trailing_policy()
   }
 
   /// Allow trailing bytes when deserializing from a slice.
@@ -192,8 +231,9 @@ impl<E, I, L, T> Configuration<E, I, L, T> {
   /// will silently ignore any bytes remaining after deserialization.
   ///
   /// [`Options`]: crate::Options
+  #[must_use]
   pub const fn allow_trailing_bytes(self) -> Configuration<E, I, L, AllowTrailing> {
-    generate()
+    self.with_trailing_policy()
   }
 }
 
@@ -306,7 +346,7 @@ impl InternalTrailingConfig for RejectTrailing {
 }
 
 /// Endianness of a `Configuration`.
-#[derive(PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Endianness {
   /// Little Endian encoding, see `LittleEndian`.
@@ -316,7 +356,7 @@ pub enum Endianness {
 }
 
 /// Integer Encoding of a `Configuration`.
-#[derive(PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum IntEncoding {
   /// Fixed Integer Encoding, see `Fixint`.
@@ -325,12 +365,15 @@ pub enum IntEncoding {
   Variable,
 }
 
+/// Internal traits that resolve configuration markers into code-generation constants.
 mod internal {
   use super::Configuration;
   use super::Endianness;
   use super::IntEncoding;
 
+  /// Resolve the byte order marker.
   pub trait InternalEndianConfig {
+    /// Byte order of multibyte data.
     const ENDIAN: Endianness;
   }
 
@@ -338,7 +381,9 @@ mod internal {
     const ENDIAN: Endianness = E::ENDIAN;
   }
 
+  /// Resolve the integer representation marker.
   pub trait InternalIntEncodingConfig {
+    /// Representation of integer payloads.
     const INT_ENCODING: IntEncoding;
   }
 
@@ -346,7 +391,9 @@ mod internal {
     const INT_ENCODING: IntEncoding = I::INT_ENCODING;
   }
 
+  /// Resolve the byte budget marker.
   pub trait InternalLimitConfig {
+    /// Allowed byte budget, or no limit.
     const LIMIT: Option<usize>;
   }
 
@@ -354,7 +401,9 @@ mod internal {
     const LIMIT: Option<usize> = L::LIMIT;
   }
 
+  /// Resolve the trailing-input policy marker.
   pub trait InternalTrailingConfig {
+    /// Whether the compatibility API requires the slice to be fully consumed.
     const TRAILING_REJECT: bool;
   }
 

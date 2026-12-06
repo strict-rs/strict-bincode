@@ -1,4 +1,27 @@
-//! Errors that can be encounting by Encoding and Decoding.
+//! Errors encountered during encoding and decoding.
+
+#[cfg(feature = "alloc")]
+use alloc::string::String;
+use core::cell::BorrowError;
+use core::error::Error;
+use core::fmt::Display;
+use core::fmt::Formatter;
+use core::fmt::Result as FmtResult;
+use core::str::Utf8Error;
+use core::time::Duration;
+#[cfg(feature = "std")]
+use std::boxed::Box;
+#[cfg(feature = "std")]
+use std::io::Error as IoError;
+#[cfg(feature = "std")]
+use std::time::SystemTime;
+#[cfg(feature = "std")]
+use std::time::SystemTimeError;
+
+#[cfg(feature = "serde")]
+use crate::serde::DecodeError as SerdeDecodeError;
+#[cfg(feature = "serde")]
+use crate::serde::EncodeError as SerdeEncodeError;
 
 /// Errors that can be encountered by encoding a type
 #[non_exhaustive]
@@ -10,8 +33,8 @@ pub enum EncodeError {
   /// The `RefCell<T>` is already borrowed
   RefCellAlreadyBorrowed {
     /// The inner borrow error
-    inner:     core::cell::BorrowError,
-    /// the type name of the RefCell being encoded that is currently borrowed.
+    inner:     BorrowError,
+    /// the type name of the `RefCell` being encoded that is currently borrowed.
     type_name: &'static str,
   },
 
@@ -20,7 +43,7 @@ pub enum EncodeError {
 
   /// An uncommon error occurred, see the inner text for more information
   #[cfg(feature = "alloc")]
-  OtherString(alloc::string::String),
+  OtherString(String),
 
   /// A `std::path::Path` was being encoded but did not contain a valid `&str` representation
   #[cfg(feature = "std")]
@@ -30,54 +53,74 @@ pub enum EncodeError {
   #[cfg(feature = "std")]
   Io {
     /// The encountered error
-    inner: std::io::Error,
+    inner: IoError,
     /// The amount of bytes that were written before the error occurred
     index: usize,
-  },
-
-  /// The encoder tried to encode a `Mutex` or `RwLock`, but the locking failed
-  #[cfg(feature = "std")]
-  LockFailed {
-    /// The type name of the mutex for debugging purposes
-    type_name: &'static str,
   },
 
   /// The encoder tried to encode a `SystemTime`, but it was before `SystemTime::UNIX_EPOCH`
   #[cfg(feature = "std")]
   InvalidSystemTime {
-    /// The error that was thrown by the SystemTime
-    inner: std::time::SystemTimeError,
-    /// The SystemTime that caused the error
-    time:  std::boxed::Box<std::time::SystemTime>,
+    /// The error that was thrown by the `SystemTime`
+    inner: SystemTimeError,
+    /// The `SystemTime` that caused the error
+    time:  Box<SystemTime>,
   },
 
   #[cfg(feature = "serde")]
   /// A serde-specific error that occurred while decoding.
-  Serde(crate::features::serde::EncodeError),
+  Serde(SerdeEncodeError),
 }
 
-impl core::fmt::Display for EncodeError {
-  fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-    // TODO: Improve this?
-    write!(f, "{:?}", self)
+impl Display for EncodeError {
+  fn fmt(&self, formatter: &mut Formatter<'_>) -> FmtResult {
+    match *self {
+      Self::UnexpectedEnd => formatter.write_str("writer ran out of storage"),
+      Self::RefCellAlreadyBorrowed {
+        ref inner,
+        type_name,
+      } => write!(formatter, "RefCellAlreadyBorrowed while encoding {type_name}: {inner}"),
+      Self::Other(message) => formatter.write_str(message),
+      #[cfg(feature = "alloc")]
+      Self::OtherString(ref message) => formatter.write_str(message),
+      #[cfg(feature = "std")]
+      Self::InvalidPathCharacters => formatter.write_str("path cannot be represented as UTF-8"),
+      #[cfg(feature = "std")]
+      Self::Io {
+        ref inner,
+        index,
+      } => write!(formatter, "write failed at byte {index}: {inner}"),
+      #[cfg(feature = "std")]
+      Self::InvalidSystemTime {
+        ref inner, ..
+      } => write!(formatter, "system time precedes the Unix epoch: {inner}"),
+      #[cfg(feature = "serde")]
+      Self::Serde(ref error) => Display::fmt(error, formatter),
+    }
   }
 }
 
-impl core::error::Error for EncodeError {
-  fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
-    match self {
+impl Error for EncodeError {
+  fn source(&self) -> Option<&(dyn Error + 'static)> {
+    match *self {
       Self::RefCellAlreadyBorrowed {
-        inner, ..
+        ref inner, ..
       } => Some(inner),
       #[cfg(feature = "std")]
       Self::Io {
-        inner, ..
+        ref inner, ..
       } => Some(inner),
       #[cfg(feature = "std")]
       Self::InvalidSystemTime {
-        inner, ..
+        ref inner, ..
       } => Some(inner),
-      _ => None,
+      Self::UnexpectedEnd | Self::Other(_) => None,
+      #[cfg(feature = "alloc")]
+      Self::OtherString(_) => None,
+      #[cfg(feature = "std")]
+      Self::InvalidPathCharacters => None,
+      #[cfg(feature = "serde")]
+      Self::Serde(_) => None,
     }
   }
 }
@@ -88,13 +131,7 @@ impl core::error::Error for EncodeError {
 pub enum DecodeError {
   /// The reader reached its end but more bytes were expected.
   UnexpectedEnd {
-    /// Gives an estimate of how many extra bytes are needed.
-    ///
-    /// **Note**: this is only an estimate and not indicative of the actual bytes needed.
-    ///
-    /// **Note**: Bincode has no look-ahead mechanism. This means that this will only return the
-    /// amount of bytes to be read for the current action, and not take into account the entire data
-    /// structure being read.
+    /// The additional bytes required by the current read operation.
     additional: usize,
   },
 
@@ -132,7 +169,7 @@ pub enum DecodeError {
   /// The decoder tried to decode a `str`, but an utf8 error was encountered.
   Utf8 {
     /// The inner error
-    inner: core::str::Utf8Error,
+    inner: Utf8Error,
   },
 
   /// The decoder tried to decode a `char` and failed. The given buffer contains the bytes that are
@@ -159,7 +196,35 @@ pub enum DecodeError {
   /// cause this error.
   OutsideUsizeRange(u64),
 
-  /// Tried to decode an enum with no variants
+  /// Tried to decode an enum with no variants.
+  ///
+  /// The derive-generated decoders report the enum's type before attempting to read its
+  /// discriminant.
+  ///
+  /// ```
+  /// # #[cfg(feature = "derive")]
+  /// # fn main() -> Result<(), Box<strict_test_support::PredicateFailure<impl core::fmt::Debug>>> {
+  /// use bincode::config::standard;
+  /// use bincode::error::DecodeError;
+  /// use core::any::type_name;
+  /// use strict_test_support::ensure_that;
+  ///
+  /// #[derive(bincode::Encode, bincode::Decode, Debug)]
+  /// enum Empty {}
+  ///
+  /// #[derive(bincode::Encode, bincode::BorrowDecode, Debug)]
+  /// enum BorrowedEmpty {}
+  ///
+  /// let owned = bincode::decode_from_slice::<Empty, _>(&[], standard());
+  /// let borrowed = bincode::borrow_decode_from_slice::<BorrowedEmpty, _>(&[], standard());
+  /// ensure_that((owned, borrowed), "each decoder reports its empty input type", |outcome| {
+  ///   matches!(outcome, (Err(DecodeError::EmptyEnum { type_name: owned }), Err(DecodeError::EmptyEnum { type_name: borrowed }))
+  ///     if *owned == type_name::<Empty>() && *borrowed == type_name::<BorrowedEmpty>())
+  /// }).map(drop).map_err(Box::new)
+  /// # }
+  /// # #[cfg(not(feature = "derive"))]
+  /// # fn main() {}
+  /// ```
   EmptyEnum {
     /// The type that was being decoded
     type_name: &'static str,
@@ -175,11 +240,11 @@ pub enum DecodeError {
     nanos: u32,
   },
 
-  /// The decoder tried to decode a SystemTime and overflowed
+  /// The decoder tried to decode a `SystemTime` and overflowed
   InvalidSystemTime {
     /// The duration which could not have been added to
     /// [`UNIX_EPOCH`](std::time::SystemTime::UNIX_EPOCH)
-    duration: core::time::Duration,
+    duration: Duration,
   },
 
   /// The decoder tried to decode a `CString`, but the incoming data contained a 0 byte
@@ -193,7 +258,7 @@ pub enum DecodeError {
   #[cfg(feature = "std")]
   Io {
     /// The IO error expected
-    inner: std::io::Error,
+    inner: IoError,
 
     /// Gives an estimate of how many extra bytes are needed.
     ///
@@ -210,27 +275,86 @@ pub enum DecodeError {
 
   /// An uncommon error occurred, see the inner text for more information
   #[cfg(feature = "alloc")]
-  OtherString(alloc::string::String),
+  OtherString(String),
 
   #[cfg(feature = "serde")]
   /// A serde-specific error that occurred while decoding.
-  Serde(crate::features::serde::DecodeError),
+  Serde(SerdeDecodeError),
 }
 
-impl core::fmt::Display for DecodeError {
-  fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-    // TODO: Improve this?
-    write!(f, "{:?}", self)
+impl Display for DecodeError {
+  fn fmt(&self, formatter: &mut Formatter<'_>) -> FmtResult {
+    match *self {
+      Self::UnexpectedEnd {
+        additional,
+      } => write!(formatter, "input ended with {additional} more bytes required"),
+      Self::LimitExceeded => formatter.write_str("decode byte limit exceeded"),
+      Self::InvalidIntegerType {
+        ref expected,
+        ref found,
+      } => write!(formatter, "expected {expected} wire integer, found {found}"),
+      Self::NonZeroTypeIsZero {
+        ref non_zero_type,
+      } => write!(formatter, "zero cannot be decoded as nonzero {non_zero_type}"),
+      Self::UnexpectedVariant {
+        type_name,
+        allowed,
+        found,
+      } => write!(formatter, "unexpected {type_name} discriminant {found}, expected {allowed}"),
+      Self::Utf8 {
+        inner,
+      } => write!(formatter, "Utf8 validation failed: {inner}"),
+      Self::InvalidCharEncoding([first, second, third, fourth]) => {
+        write!(formatter, "invalid character bytes {first:02x} {second:02x} {third:02x} {fourth:02x}")
+      }
+      Self::InvalidBooleanValue(byte) => write!(formatter, "invalid boolean byte {byte}"),
+      Self::ArrayLengthMismatch {
+        required,
+        found,
+      } => write!(formatter, "array requires {required} elements, found {found}"),
+      Self::OutsideUsizeRange(integer) => write!(formatter, "integer {integer} exceeds this target's usize range"),
+      Self::EmptyEnum {
+        type_name,
+      } => write!(formatter, "enum {type_name} has no variants to decode"),
+      Self::InvalidDuration {
+        secs,
+        nanos,
+      } => write!(formatter, "duration of {secs} seconds and {nanos} nanoseconds overflows"),
+      Self::InvalidSystemTime {
+        duration,
+      } => write!(
+        formatter,
+        "Unix epoch plus {} seconds and {} nanoseconds is outside the system clock range",
+        duration.as_secs(),
+        duration.subsec_nanos()
+      ),
+      #[cfg(feature = "std")]
+      Self::CStringNulError {
+        position,
+      } => write!(formatter, "C string contains a nul byte at position {position}"),
+      #[cfg(feature = "std")]
+      Self::Io {
+        ref inner,
+        additional,
+      } => write!(formatter, "read failed with {additional} more bytes required: {inner}"),
+      Self::Other(message) => formatter.write_str(message),
+      #[cfg(feature = "alloc")]
+      Self::OtherString(ref message) => formatter.write_str(message),
+      #[cfg(feature = "serde")]
+      Self::Serde(ref error) => Display::fmt(error, formatter),
+    }
   }
 }
 
-impl core::error::Error for DecodeError {
-  fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
-    match self {
-      Self::Utf8 {
-        inner,
-      } => Some(inner),
-      _ => None,
+impl Error for DecodeError {
+  fn source(&self) -> Option<&(dyn Error + 'static)> {
+    if let Self::Utf8 {
+      ref inner,
+    } = *self
+    {
+      Some(inner)
+    } else {
+      None
     }
   }
 }
@@ -238,18 +362,18 @@ impl core::error::Error for DecodeError {
 impl DecodeError {
   /// If the current error is `InvalidIntegerType`, change the `expected` and
   /// `found` values from `Ux` to `Ix`. This is needed to have correct error
-  /// reporting in src/varint/decode_signed.rs since this calls
-  /// src/varint/decode_unsigned.rs and needs to correct the `expected` and
-  /// `found` types.
-  pub(crate) fn change_integer_type_to_signed(self) -> DecodeError {
-    match self {
+  /// reporting when the signed varint codec delegates to an unsigned wire reader.
+  pub(crate) fn change_integer_type_to_signed(self) -> Self {
+    if let Self::InvalidIntegerType {
+      expected,
+      found,
+    } = self
+    {
       Self::InvalidIntegerType {
-        expected,
-        found,
-      } => Self::InvalidIntegerType {
         expected: expected.into_signed(), found: found.into_signed()
-      },
-      other => other,
+      }
+    } else {
+      self
     }
   }
 }
@@ -259,32 +383,66 @@ impl DecodeError {
 #[derive(Debug, PartialEq, Eq)]
 pub enum AllowedEnumVariants {
   /// All values between `min` and `max` (inclusive) are allowed
-  #[allow(missing_docs)]
-  Range { min: u32, max: u32 },
+  Range {
+    /// First allowed discriminant.
+    min: u32,
+    /// Last allowed discriminant.
+    max: u32,
+  },
   /// Each one of these values is allowed
   Allowed(&'static [u32]),
 }
 
-/// Integer types. Used by [DecodeError]. These types have no purpose other than being shown in
+impl Display for AllowedEnumVariants {
+  fn fmt(&self, formatter: &mut Formatter<'_>) -> FmtResult {
+    match *self {
+      Self::Range {
+        min,
+        max,
+      } => write!(formatter, "{min} through {max}"),
+      Self::Allowed(indices) => {
+        let Some((first, rest)) = indices.split_first() else {
+          return formatter.write_str("no discriminants");
+        };
+        write!(formatter, "{first}")?;
+        rest.iter().try_for_each(|index| write!(formatter, ", {index}"))
+      }
+    }
+  }
+}
+
+/// Integer types. Used by [`DecodeError`]. These types have no purpose other than being shown in
 /// errors.
 #[non_exhaustive]
 #[derive(Debug, PartialEq, Eq)]
-#[allow(missing_docs)]
 pub enum IntegerType {
+  /// Unsigned 8-bit integer.
   U8,
+  /// Unsigned 16-bit integer.
   U16,
+  /// Unsigned 32-bit integer.
   U32,
+  /// Unsigned 64-bit integer.
   U64,
+  /// Unsigned 128-bit integer.
   U128,
+  /// Unsigned pointer-sized integer.
   Usize,
 
+  /// Signed 8-bit integer.
   I8,
+  /// Signed 16-bit integer.
   I16,
+  /// Signed 32-bit integer.
   I32,
+  /// Signed 64-bit integer.
   I64,
+  /// Signed 128-bit integer.
   I128,
+  /// Signed pointer-sized integer.
   Isize,
 
+  /// Reserved variable-length integer discriminant.
   Reserved,
 }
 
@@ -300,7 +458,27 @@ impl IntegerType {
       Self::U128 => Self::I128,
       Self::Usize => Self::Isize,
 
-      other => other,
+      Self::I8 | Self::I16 | Self::I32 | Self::I64 | Self::I128 | Self::Isize | Self::Reserved => self,
     }
+  }
+}
+
+impl Display for IntegerType {
+  fn fmt(&self, formatter: &mut Formatter<'_>) -> FmtResult {
+    formatter.write_str(match *self {
+      Self::U8 => "u8",
+      Self::U16 => "u16",
+      Self::U32 => "u32",
+      Self::U64 => "u64",
+      Self::U128 => "u128",
+      Self::Usize => "usize",
+      Self::I8 => "i8",
+      Self::I16 => "i16",
+      Self::I32 => "i32",
+      Self::I64 => "i64",
+      Self::I128 => "i128",
+      Self::Isize => "isize",
+      Self::Reserved => "reserved",
+    })
   }
 }

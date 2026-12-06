@@ -1,4 +1,4 @@
-schema-version = "0.1.0"
+schema-version = "0.3.3"
 
 [template]
 id = "rust-template"
@@ -8,14 +8,17 @@ kind = "git"
 url = "ssh://git@github.com/takumi-earth/rust-template.git"
 branch = "main"
 
-[ecosystems]
-order = ["cargo"]
+[repository]
+stage = "strict"
+dependency-resolution = "registry"
 
 [ecosystems.cargo.layout]
 kind = "flat"
 
-[ecosystems.cargo.update]
-lockfile-refresh = "when-managed-dependencies-change"
+[ecosystems.cargo.coverage.non-production.total]
+# Both coverage workflows compare the unrounded counts, so round these floors down to the fifth decimal place.
+functions = 88.48728 # 661/747 in all-features coverage, displayed as 88.49%.
+branches = 50.87412 # 291/572 in both coverage runs, displayed as 50.87%.
 
 [update.opt-outs]
 files    = []
@@ -724,36 +727,6 @@ consumer-entries = "explicit-only"
 prune = ["target-repository", "unencountered"]
 entry-type = "cargo-deny-git-source-url"
 order = "sorted"
-
-[ecosystems.cargo.update.workspace]
-dependencies = [
-  "anstyle",
-  "bpaf",
-  "cargo_metadata",
-  "globset",
-  "ignore",
-  "parking_lot",
-  "proc-macro2",
-  "proptest",
-  "serde_json",
-  "snapbox",
-  "strict-test-support",
-  "syn",
-  "template-core",
-  "template-stask",
-  "thiserror",
-  "toml",
-  "toml_edit",
-  "trybuild",
-]
-
-[[ecosystems.cargo.update.manifests]]
-path = "stask/Cargo.toml"
-dependencies = [
-  "template-core",
-  "template-stask",
-]
-dev-dependencies = ["strict-test-support"]
 
 [guidance]
 regenerate = true

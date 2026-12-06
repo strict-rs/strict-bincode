@@ -1,17 +1,21 @@
 // Credits to Sway in the Rust Programming Language
 
+use core::fmt::Debug;
+
 use rand::RngExt;
 use serde::Deserialize;
 use serde::Serialize;
 
 #[test]
-pub fn test() {
+fn test() -> Result<(), Box<strict_test_support::PredicateFailure<impl Debug>>> {
   let mut rng = rand::rng();
-  for _ in 0..1000 {
-    crate::test_same(random(&mut rng));
-  }
+  (0..1000).try_for_each(|_| crate::test_same(random(&mut rng)).map(drop))
 }
 
+#[allow(
+  clippy::single_call_fn,
+  reason = "owns the compatibility fixture's distribution between success and error responses"
+)]
 fn random(rng: &mut impl RngExt) -> FTXresponse<Trade> {
   if rng.random_bool(0.5) {
     FTXresponse::Result(FTXresponseSuccess {
@@ -25,41 +29,45 @@ fn random(rng: &mut impl RngExt) -> FTXresponse<Trade> {
 }
 
 #[derive(bincode::Encode, bincode::Decode, Serialize, Deserialize, Debug, PartialEq, Eq)]
-pub enum FTXresponse<T> {
+enum FTXresponse<T> {
   Result(FTXresponseSuccess<T>),
   Error(FTXresponseFailure),
 }
 
 #[derive(bincode::Encode, bincode::Decode, serde::Serialize, serde::Deserialize, Debug, PartialEq, Eq)]
-pub struct FTXresponseSuccess<T> {
-  pub success: bool,
-  pub result:  T,
+struct FTXresponseSuccess<T> {
+  success: bool,
+  result:  T,
 }
 
 #[derive(bincode::Encode, bincode::Decode, Serialize, Deserialize, Debug, PartialEq, Eq)]
-pub struct FTXresponseFailure {
-  pub success: bool,
-  pub error:   String,
+struct FTXresponseFailure {
+  success: bool,
+  error:   String,
 }
 
 #[derive(bincode::Encode, bincode::Decode, Serialize, Deserialize, Debug, PartialEq, Eq)]
-pub enum TradeSide {
+enum TradeSide {
   Buy,
   Sell,
 }
 
 #[derive(bincode::Encode, bincode::Decode, Serialize, Deserialize, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
-pub struct Trade {
-  pub id:          u64,
-  pub liquidation: bool,
-  pub price:       f64,
-  pub side:        TradeSide,
-  pub size:        f64,
-  pub time:        String,
+struct Trade {
+  id:          u64,
+  liquidation: bool,
+  price:       f64,
+  side:        TradeSide,
+  size:        f64,
+  time:        String,
 }
 
 impl Trade {
+  #[allow(
+    clippy::single_call_fn,
+    reason = "owns the randomized trade payload separately from the response envelope"
+  )]
   fn random(rng: &mut impl RngExt) -> Self {
     Self {
       id:          rng.random(),

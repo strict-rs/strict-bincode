@@ -1,5 +1,8 @@
 [sources]
-allow-git = ["https://github.com/earthlings-dev/template-rs.git"]
+allow-git = ["https://github.com/earthlings-dev/template-rs.git", "https://github.com/earthlings-dev/strict-test-support-rs.git", "https://github.com/strict-rs/strict-chrono.git", "https://github.com/earthlings-dev/strict-standard-rs.git", "https://github.com/strict-rs/strict-thiserror.git", "https://github.com/strict-rs/strict-bpaf.git", "https://github.com/strict-rs/strict-taplo.git", "https://github.com/strict-rs/strict-logos.git", "https://github.com/strict-rs/strict-rowan.git", "https://github.com/microsoft/windows-rs.git", "https://github.com/strict-rs/strict-trybuild.git"]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
 
 [licenses]
 allow = ["Apache-2.0", "MIT", "Unicode-3.0"]
@@ -7,9 +10,9 @@ private = { ignore = true }
 
 [advisories]
 yanked = "deny"
-ignore = [
-    # bincode is deprecated -- just a dev-dependency in this crate
-    "RUSTSEC-2025-0141",
-    # proc-macro-error2 is unmaintained, via defmt
-    "RUSTSEC-2026-0173",
+
+[bans]
+skip = [
+    { crate = "windows-link@=0.101.0", reason = "The Git windows-sys used by strict-windows requires this link crate alongside the registry releases" },
+    { crate = "windows-sys@=0.101.0", reason = "strict-windows uses the Git bindings, and registry I/O dependencies still require the released bindings" },
 ]

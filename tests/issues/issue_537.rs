@@ -1,7 +1,11 @@
 #![cfg(all(feature = "derive", feature = "std"))]
 
+use core::fmt::Debug;
+
 use bincode::Decode;
 use bincode::Encode;
+
+use super::Box;
 
 #[derive(Debug, PartialEq, Encode, Decode)]
 struct Foo<Bar = ()> {
@@ -9,12 +13,12 @@ struct Foo<Bar = ()> {
 }
 
 #[test]
-fn roundtrip_default_type_param() {
-  let original = Foo {
-    x: ()
-  };
-  let config = bincode::config::standard();
-  let encoded = bincode::encode_to_vec(&original, config).unwrap();
-  let (decoded, _): (Foo, _) = bincode::decode_from_slice(&encoded, config).unwrap();
-  assert_eq!(original, decoded);
+fn roundtrip_default_type_param() -> Result<(), Box<strict_test_support::PredicateFailure<impl Debug>>> {
+  super::generic_fixture_roundtrip(
+    Foo {
+      x: ()
+    },
+    &[],
+  )
+  .map(drop)
 }

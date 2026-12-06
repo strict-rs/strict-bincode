@@ -11,4 +11,4 @@ cargo test --test issues             # run the issues regression tests
 cargo bench --bench varint           # run a specific benchmark (varint, inline, string)
 ```
 
-Tests in `tests/` use a shared `utils.rs` helper with `the_same()` / `the_same_with_comparer()` that roundtrip-tests a value across all config combinations (endianness x int encoding), including serde paths when the feature is enabled.
+Tests in `tests/basic_types/` use `observe_roundtrip` to retain each fixture, encoded prefix, and decode result across all four byte-order and integer-encoding combinations. They exercise the Serde codec alongside the native codec when the feature is enabled.

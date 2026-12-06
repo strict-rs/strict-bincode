@@ -1,99 +1,48 @@
-mod attribute;
-mod derive_enum;
-mod derive_struct;
+//! Derive implementations for Bincode's native encode and decode traits.
 
-use attribute::ContainerAttributes;
-use virtue::prelude::*;
+/// Parse derive attributes and emit native trait implementations.
+mod generation;
 
-#[proc_macro_derive(Encode, attributes(bincode))]
-pub fn derive_encode(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
-  derive_encode_inner(input).unwrap_or_else(|e| e.into_token_stream())
+use virtue::prelude::Error;
+use virtue::prelude::TokenStream;
+
+/// The native trait requested by a derive invocation.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Codec {
+  /// Serialize into a native encoder.
+  Encode,
+  /// Decode owned values.
+  Decode,
+  /// Decode values that can borrow from the input.
+  BorrowDecode,
 }
 
-fn derive_encode_inner(input: TokenStream) -> Result<TokenStream> {
-  let parse = Parse::new(input)?;
-  let (mut generator, attributes, body) = parse.into_generator();
-  let attributes = attributes.get_attribute::<ContainerAttributes>()?.unwrap_or_default();
-
-  match body {
-    Body::Struct(body) => {
-      derive_struct::DeriveStruct {
-        fields: body.fields,
-        attributes,
-      }
-      .generate_encode(&mut generator)?;
-    }
-    Body::Enum(body) => {
-      derive_enum::DeriveEnum {
-        variants: body.variants,
-        attributes,
-      }
-      .generate_encode(&mut generator)?;
-    }
-  }
-
-  generator.export_to_file("bincode", "Encode");
-  generator.finish()
+#[proc_macro_derive(Encode, attributes(bincode))]
+/// Emit the native `Encode` implementation for a struct or enum.
+#[allow(
+  clippy::single_call_fn,
+  reason = "the compiler calls this entry point for the Encode derive"
+)]
+pub fn derive_encode(input: TokenStream) -> TokenStream {
+  Codec::Encode.derive(input).unwrap_or_else(Error::into_token_stream)
 }
 
 #[proc_macro_derive(Decode, attributes(bincode))]
-pub fn derive_decode(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
-  derive_decode_inner(input).unwrap_or_else(|e| e.into_token_stream())
-}
-
-fn derive_decode_inner(input: TokenStream) -> Result<TokenStream> {
-  let parse = Parse::new(input)?;
-  let (mut generator, attributes, body) = parse.into_generator();
-  let attributes = attributes.get_attribute::<ContainerAttributes>()?.unwrap_or_default();
-
-  match body {
-    Body::Struct(body) => {
-      derive_struct::DeriveStruct {
-        fields: body.fields,
-        attributes,
-      }
-      .generate_decode(&mut generator)?;
-    }
-    Body::Enum(body) => {
-      derive_enum::DeriveEnum {
-        variants: body.variants,
-        attributes,
-      }
-      .generate_decode(&mut generator)?;
-    }
-  }
-
-  generator.export_to_file("bincode", "Decode");
-  generator.finish()
+/// Emit both the owned `Decode` and borrowed `BorrowDecode` implementations.
+#[allow(
+  clippy::single_call_fn,
+  reason = "the compiler calls this entry point for the Decode derive"
+)]
+pub fn derive_decode(input: TokenStream) -> TokenStream {
+  Codec::Decode.derive(input).unwrap_or_else(Error::into_token_stream)
 }
 
 #[proc_macro_derive(BorrowDecode, attributes(bincode))]
-pub fn derive_borrow_decode(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
-  derive_borrow_decode_inner(input).unwrap_or_else(|e| e.into_token_stream())
-}
-
-fn derive_borrow_decode_inner(input: TokenStream) -> Result<TokenStream> {
-  let parse = Parse::new(input)?;
-  let (mut generator, attributes, body) = parse.into_generator();
-  let attributes = attributes.get_attribute::<ContainerAttributes>()?.unwrap_or_default();
-
-  match body {
-    Body::Struct(body) => {
-      derive_struct::DeriveStruct {
-        fields: body.fields,
-        attributes,
-      }
-      .generate_borrow_decode(&mut generator)?;
-    }
-    Body::Enum(body) => {
-      derive_enum::DeriveEnum {
-        variants: body.variants,
-        attributes,
-      }
-      .generate_borrow_decode(&mut generator)?;
-    }
-  }
-
-  generator.export_to_file("bincode", "BorrowDecode");
-  generator.finish()
+/// Emit a `BorrowDecode` implementation that can borrow from the input.
+#[allow(
+  clippy::single_call_fn,
+  reason = "the compiler calls this entry point for the BorrowDecode derive"
+)]
+pub fn derive_borrow_decode(input: TokenStream) -> TokenStream {
+  Codec::BorrowDecode.derive(input).unwrap_or_else(Error::into_token_stream)
 }

@@ -1,6 +1,14 @@
+//! Native decoders for primitive and core data types.
+
+#[cfg(feature = "alloc")]
+use alloc::vec;
+#[cfg(feature = "alloc")]
+use alloc::vec::Vec;
+use core::any::type_name;
 use core::cell::Cell;
 use core::cell::RefCell;
 use core::cmp::Reverse;
+use core::marker::PhantomData;
 use core::num::NonZeroI8;
 use core::num::NonZeroI16;
 use core::num::NonZeroI32;
@@ -17,18 +25,25 @@ use core::num::Wrapping;
 use core::ops::Bound;
 use core::ops::Range;
 use core::ops::RangeInclusive;
+use core::slice::from_mut;
+use core::str::from_utf8;
 use core::time::Duration;
 
 use super::BorrowDecode;
 use super::BorrowDecoder;
 use super::Decode;
 use super::Decoder;
-use super::read::BorrowReader;
-use super::read::Reader;
+use super::decode_array_elements;
+use super::read::BorrowReader as _;
+use super::read::Reader as _;
+use super::read::SliceReader;
+use super::signed_pointer_native;
+use crate::VarintWire;
 use crate::config::Endianness;
 use crate::config::IntEncoding;
-use crate::config::InternalEndianConfig;
-use crate::config::InternalIntEncodingConfig;
+use crate::config::InternalEndianConfig as _;
+use crate::config::InternalIntEncodingConfig as _;
+use crate::config::InternalLimitConfig as _;
 use crate::error::DecodeError;
 use crate::error::IntegerType;
 use crate::impl_borrow_decode;
@@ -48,400 +63,276 @@ impl<Context> Decode<Context> for u8 {
   #[inline]
   fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
     decoder.claim_bytes_read(1)?;
-    if let Some(buf) = decoder.reader().peek_read(1) {
-      let byte = buf[0];
+    if let Some(&byte) = decoder.reader().peek_read(1).and_then(<[Self]>::first) {
       decoder.reader().consume(1);
       Ok(byte)
     } else {
-      let mut bytes = [0u8; 1];
+      let mut bytes = [0_u8; 1];
       decoder.reader().read(&mut bytes)?;
       Ok(bytes[0])
     }
   }
-}
-impl_borrow_decode!(u8);
 
-impl<Context> Decode<Context> for NonZeroU8 {
-  fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
-    NonZeroU8::new(u8::decode(decoder)?).ok_or(DecodeError::NonZeroTypeIsZero {
-      non_zero_type: IntegerType::U8
-    })
+  #[inline]
+  fn decode_array<const N: usize, D: Decoder<Context = Context>>(decoder: &mut D) -> Result<[Self; N], DecodeError> {
+    decoder.claim_bytes_read(N)?;
+    decoder.reader().read_array()
   }
-}
-impl_borrow_decode!(NonZeroU8);
 
-impl<Context> Decode<Context> for u16 {
-  fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
-    decoder.claim_bytes_read(2)?;
-    match D::C::INT_ENCODING {
-      IntEncoding::Variable => crate::varint::varint_decode_u16(decoder.reader(), D::C::ENDIAN),
-      IntEncoding::Fixed => {
-        let mut bytes = [0u8; 2];
-        decoder.reader().read(&mut bytes)?;
-        Ok(match D::C::ENDIAN {
-          Endianness::Little => u16::from_le_bytes(bytes),
-          Endianness::Big => u16::from_be_bytes(bytes),
-        })
-      }
+  #[cfg(feature = "alloc")]
+  #[inline]
+  fn decode_vec<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Vec<Self>, DecodeError> {
+    let len = super::decode_slice_len(decoder)?;
+    decoder.claim_bytes_read(len)?;
+    let reader = decoder.reader();
+    if let Some(source) = reader.peek_read(len).and_then(|view| view.get(..len)) {
+      let bytes = source.to_vec();
+      reader.consume(len);
+      return Ok(bytes);
     }
+    let mut bytes = vec![0; len];
+    reader.read(&mut bytes)?;
+    Ok(bytes)
   }
 }
-impl_borrow_decode!(u16);
 
-impl<Context> Decode<Context> for NonZeroU16 {
-  fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
-    NonZeroU16::new(u16::decode(decoder)?).ok_or(DecodeError::NonZeroTypeIsZero {
-      non_zero_type: IntegerType::U16
-    })
+impl<'de, Context> BorrowDecode<'de, Context> for u8 {
+  #[inline]
+  fn borrow_decode<D: BorrowDecoder<'de, Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
+    Self::decode(decoder)
+  }
+
+  #[inline]
+  fn borrow_decode_array<const N: usize, D: BorrowDecoder<'de, Context = Context>>(decoder: &mut D) -> Result<[Self; N], DecodeError> {
+    Self::decode_array(decoder)
+  }
+
+  #[cfg(feature = "alloc")]
+  #[inline]
+  fn borrow_decode_vec<D: BorrowDecoder<'de, Context = Context>>(decoder: &mut D) -> Result<Vec<Self>, DecodeError> {
+    Self::decode_vec(decoder)
   }
 }
-impl_borrow_decode!(NonZeroU16);
 
-impl<Context> Decode<Context> for u32 {
-  fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
-    decoder.claim_bytes_read(4)?;
-    match D::C::INT_ENCODING {
-      IntEncoding::Variable => crate::varint::varint_decode_u32(decoder.reader(), D::C::ENDIAN),
-      IntEncoding::Fixed => {
-        let mut bytes = [0u8; 4];
-        decoder.reader().read(&mut bytes)?;
-        Ok(match D::C::ENDIAN {
-          Endianness::Little => u32::from_le_bytes(bytes),
-          Endianness::Big => u32::from_be_bytes(bytes),
-        })
+/// Read a fixed-width value after its bytes have been claimed.
+#[inline]
+fn read_fixed<T, D: Decoder, const N: usize>(
+  decoder: &mut D,
+  from_little: impl FnOnce([u8; N]) -> T,
+  from_big: impl FnOnce([u8; N]) -> T,
+) -> Result<T, DecodeError> {
+  let bytes = decoder.reader().read_array()?;
+  Ok(match D::C::ENDIAN {
+    Endianness::Little => from_little(bytes),
+    Endianness::Big => from_big(bytes),
+  })
+}
+
+/// Decode contiguous fixed-width integers in one read, retaining scalar reads for short buffers.
+#[inline]
+fn read_fixed_integer_array<T: Decode<D::Context>, D: Decoder, const N: usize, const WIDTH: usize>(
+  decoder: &mut D,
+  from_little: impl FnMut([u8; WIDTH]) -> T,
+  from_big: impl FnMut([u8; WIDTH]) -> T,
+) -> Result<[T; N], DecodeError> {
+  let byte_count = size_of::<[T; N]>();
+  decoder.claim_bytes_read(byte_count)?;
+  let reader = decoder.reader();
+  let Some(chunks) = reader
+    .peek_read(byte_count)
+    .and_then(|bytes| bytes.as_chunks::<WIDTH>().0.first_chunk::<N>())
+  else {
+    return super::decode_claimed_array_elements(decoder, T::decode);
+  };
+  let integers = match D::C::ENDIAN {
+    Endianness::Little => chunks.map(from_little),
+    Endianness::Big => chunks.map(from_big),
+  };
+  reader.consume(byte_count);
+  Ok(integers)
+}
+
+/// Decode a contiguous array of uniformly represented short unsigned varints.
+#[inline]
+fn read_short_unsigned_array<T: From<u8> + From<u16>, D: Decoder, const N: usize>(
+  decoder: &mut D,
+  decode_element: impl FnMut(&mut D) -> Result<T, DecodeError>,
+) -> Result<[T; N], DecodeError> {
+  decoder.claim_bytes_read(size_of::<[T; N]>())?;
+  if N != 0
+    && let Some(integers) = VarintWire::take_uniform_short_array(decoder.reader(), D::C::ENDIAN)
+  {
+    return Ok(integers);
+  }
+  super::decode_claimed_array_elements(decoder, decode_element)
+}
+
+/// Claim each integer's width before dispatching to its configured wire representation.
+macro_rules! integer_decoders {
+  ($($primitive:ty => $varint:ident, $variable_array:ident;)+) => {
+    $(
+      impl<Context> Decode<Context> for $primitive {
+        #[inline]
+        fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
+          decoder.claim_bytes_read(core::mem::size_of::<Self>())?;
+          match D::C::INT_ENCODING {
+            IntEncoding::Variable => VarintWire::$varint(decoder.reader(), D::C::ENDIAN),
+            IntEncoding::Fixed => read_fixed(decoder, Self::from_le_bytes, Self::from_be_bytes),
+          }
+        }
+
+        #[inline]
+        fn decode_array<const N: usize, D: Decoder<Context = Context>>(decoder: &mut D) -> Result<[Self; N], DecodeError> {
+          match D::C::INT_ENCODING {
+            IntEncoding::Variable => $variable_array(decoder, Self::decode),
+            IntEncoding::Fixed => read_fixed_integer_array(decoder, Self::from_le_bytes, Self::from_be_bytes),
+          }
+        }
       }
-    }
-  }
+      impl_borrow_decode!($primitive);
+    )+
+  };
 }
-impl_borrow_decode!(u32);
 
-impl<Context> Decode<Context> for NonZeroU32 {
-  fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
-    NonZeroU32::new(u32::decode(decoder)?).ok_or(DecodeError::NonZeroTypeIsZero {
-      non_zero_type: IntegerType::U32
-    })
-  }
+integer_decoders! {
+  u16 => decode_u16, read_short_unsigned_array;
+  u32 => decode_u32, read_short_unsigned_array;
+  u64 => decode_u64, read_short_unsigned_array;
+  u128 => decode_u128, read_short_unsigned_array;
+  i16 => decode_i16, decode_array_elements;
+  i32 => decode_i32, decode_array_elements;
+  i64 => decode_i64, decode_array_elements;
+  i128 => decode_i128, decode_array_elements;
 }
-impl_borrow_decode!(NonZeroU32);
-
-impl<Context> Decode<Context> for u64 {
-  fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
-    decoder.claim_bytes_read(8)?;
-    match D::C::INT_ENCODING {
-      IntEncoding::Variable => crate::varint::varint_decode_u64(decoder.reader(), D::C::ENDIAN),
-      IntEncoding::Fixed => {
-        let mut bytes = [0u8; 8];
-        decoder.reader().read(&mut bytes)?;
-        Ok(match D::C::ENDIAN {
-          Endianness::Little => u64::from_le_bytes(bytes),
-          Endianness::Big => u64::from_be_bytes(bytes),
-        })
-      }
-    }
-  }
-}
-impl_borrow_decode!(u64);
-
-impl<Context> Decode<Context> for NonZeroU64 {
-  fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
-    NonZeroU64::new(u64::decode(decoder)?).ok_or(DecodeError::NonZeroTypeIsZero {
-      non_zero_type: IntegerType::U64
-    })
-  }
-}
-impl_borrow_decode!(NonZeroU64);
-
-impl<Context> Decode<Context> for u128 {
-  fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
-    decoder.claim_bytes_read(16)?;
-    match D::C::INT_ENCODING {
-      IntEncoding::Variable => crate::varint::varint_decode_u128(decoder.reader(), D::C::ENDIAN),
-      IntEncoding::Fixed => {
-        let mut bytes = [0u8; 16];
-        decoder.reader().read(&mut bytes)?;
-        Ok(match D::C::ENDIAN {
-          Endianness::Little => u128::from_le_bytes(bytes),
-          Endianness::Big => u128::from_be_bytes(bytes),
-        })
-      }
-    }
-  }
-}
-impl_borrow_decode!(u128);
-
-impl<Context> Decode<Context> for NonZeroU128 {
-  fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
-    NonZeroU128::new(u128::decode(decoder)?).ok_or(DecodeError::NonZeroTypeIsZero {
-      non_zero_type: IntegerType::U128
-    })
-  }
-}
-impl_borrow_decode!(NonZeroU128);
 
 impl<Context> Decode<Context> for usize {
   fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
     decoder.claim_bytes_read(8)?;
     match D::C::INT_ENCODING {
-      IntEncoding::Variable => crate::varint::varint_decode_usize(decoder.reader(), D::C::ENDIAN),
+      IntEncoding::Variable => VarintWire::decode_usize(decoder.reader(), D::C::ENDIAN),
       IntEncoding::Fixed => {
-        let mut bytes = [0u8; 8];
-        decoder.reader().read(&mut bytes)?;
-
-        let value = match D::C::ENDIAN {
-          Endianness::Little => u64::from_le_bytes(bytes),
-          Endianness::Big => u64::from_be_bytes(bytes),
-        };
-
-        value.try_into().map_err(|_| DecodeError::OutsideUsizeRange(value))
+        let wire = read_fixed(decoder, u64::from_le_bytes, u64::from_be_bytes)?;
+        wire.try_into().or(Err(DecodeError::OutsideUsizeRange(wire)))
       }
     }
   }
 }
 impl_borrow_decode!(usize);
 
-impl<Context> Decode<Context> for NonZeroUsize {
-  fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
-    NonZeroUsize::new(usize::decode(decoder)?).ok_or(DecodeError::NonZeroTypeIsZero {
-      non_zero_type: IntegerType::Usize
-    })
-  }
-}
-impl_borrow_decode!(NonZeroUsize);
-
-impl<Context> Decode<Context> for i8 {
-  fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
-    decoder.claim_bytes_read(1)?;
-    let mut bytes = [0u8; 1];
-    decoder.reader().read(&mut bytes)?;
-    Ok(bytes[0] as i8)
-  }
-}
-impl_borrow_decode!(i8);
-
-impl<Context> Decode<Context> for NonZeroI8 {
-  fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
-    NonZeroI8::new(i8::decode(decoder)?).ok_or(DecodeError::NonZeroTypeIsZero {
-      non_zero_type: IntegerType::I8
-    })
-  }
-}
-impl_borrow_decode!(NonZeroI8);
-
-impl<Context> Decode<Context> for i16 {
-  fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
-    decoder.claim_bytes_read(2)?;
-    match D::C::INT_ENCODING {
-      IntEncoding::Variable => crate::varint::varint_decode_i16(decoder.reader(), D::C::ENDIAN),
-      IntEncoding::Fixed => {
-        let mut bytes = [0u8; 2];
-        decoder.reader().read(&mut bytes)?;
-        Ok(match D::C::ENDIAN {
-          Endianness::Little => i16::from_le_bytes(bytes),
-          Endianness::Big => i16::from_be_bytes(bytes),
-        })
-      }
-    }
-  }
-}
-impl_borrow_decode!(i16);
-
-impl<Context> Decode<Context> for NonZeroI16 {
-  fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
-    NonZeroI16::new(i16::decode(decoder)?).ok_or(DecodeError::NonZeroTypeIsZero {
-      non_zero_type: IntegerType::I16
-    })
-  }
-}
-impl_borrow_decode!(NonZeroI16);
-
-impl<Context> Decode<Context> for i32 {
-  fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
-    decoder.claim_bytes_read(4)?;
-    match D::C::INT_ENCODING {
-      IntEncoding::Variable => crate::varint::varint_decode_i32(decoder.reader(), D::C::ENDIAN),
-      IntEncoding::Fixed => {
-        let mut bytes = [0u8; 4];
-        decoder.reader().read(&mut bytes)?;
-        Ok(match D::C::ENDIAN {
-          Endianness::Little => i32::from_le_bytes(bytes),
-          Endianness::Big => i32::from_be_bytes(bytes),
-        })
-      }
-    }
-  }
-}
-impl_borrow_decode!(i32);
-
-impl<Context> Decode<Context> for NonZeroI32 {
-  fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
-    NonZeroI32::new(i32::decode(decoder)?).ok_or(DecodeError::NonZeroTypeIsZero {
-      non_zero_type: IntegerType::I32
-    })
-  }
-}
-impl_borrow_decode!(NonZeroI32);
-
-impl<Context> Decode<Context> for i64 {
-  fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
-    decoder.claim_bytes_read(8)?;
-    match D::C::INT_ENCODING {
-      IntEncoding::Variable => crate::varint::varint_decode_i64(decoder.reader(), D::C::ENDIAN),
-      IntEncoding::Fixed => {
-        let mut bytes = [0u8; 8];
-        decoder.reader().read(&mut bytes)?;
-        Ok(match D::C::ENDIAN {
-          Endianness::Little => i64::from_le_bytes(bytes),
-          Endianness::Big => i64::from_be_bytes(bytes),
-        })
-      }
-    }
-  }
-}
-impl_borrow_decode!(i64);
-
-impl<Context> Decode<Context> for NonZeroI64 {
-  fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
-    NonZeroI64::new(i64::decode(decoder)?).ok_or(DecodeError::NonZeroTypeIsZero {
-      non_zero_type: IntegerType::I64
-    })
-  }
-}
-impl_borrow_decode!(NonZeroI64);
-
-impl<Context> Decode<Context> for i128 {
-  fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
-    decoder.claim_bytes_read(16)?;
-    match D::C::INT_ENCODING {
-      IntEncoding::Variable => crate::varint::varint_decode_i128(decoder.reader(), D::C::ENDIAN),
-      IntEncoding::Fixed => {
-        let mut bytes = [0u8; 16];
-        decoder.reader().read(&mut bytes)?;
-        Ok(match D::C::ENDIAN {
-          Endianness::Little => i128::from_le_bytes(bytes),
-          Endianness::Big => i128::from_be_bytes(bytes),
-        })
-      }
-    }
-  }
-}
-impl_borrow_decode!(i128);
-
-impl<Context> Decode<Context> for NonZeroI128 {
-  fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
-    NonZeroI128::new(i128::decode(decoder)?).ok_or(DecodeError::NonZeroTypeIsZero {
-      non_zero_type: IntegerType::I128
-    })
-  }
-}
-impl_borrow_decode!(NonZeroI128);
-
 impl<Context> Decode<Context> for isize {
   fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
     decoder.claim_bytes_read(8)?;
     match D::C::INT_ENCODING {
-      IntEncoding::Variable => crate::varint::varint_decode_isize(decoder.reader(), D::C::ENDIAN),
-      IntEncoding::Fixed => {
-        let mut bytes = [0u8; 8];
-        decoder.reader().read(&mut bytes)?;
-        Ok(match D::C::ENDIAN {
-          Endianness::Little => i64::from_le_bytes(bytes),
-          Endianness::Big => i64::from_be_bytes(bytes),
-        } as isize)
-      }
+      IntEncoding::Variable => VarintWire::decode_isize(decoder.reader(), D::C::ENDIAN),
+      IntEncoding::Fixed => read_fixed(decoder, i64::from_le_bytes, i64::from_be_bytes).map(signed_pointer_native),
     }
   }
 }
 impl_borrow_decode!(isize);
 
-impl<Context> Decode<Context> for NonZeroIsize {
+impl<Context> Decode<Context> for i8 {
   fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
-    NonZeroIsize::new(isize::decode(decoder)?).ok_or(DecodeError::NonZeroTypeIsZero {
-      non_zero_type: IntegerType::Isize
-    })
-  }
-}
-impl_borrow_decode!(NonZeroIsize);
-
-impl<Context> Decode<Context> for f32 {
-  fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
-    decoder.claim_bytes_read(4)?;
-    let mut bytes = [0u8; 4];
+    decoder.claim_bytes_read(1)?;
+    let mut bytes = [0; 1];
     decoder.reader().read(&mut bytes)?;
-    Ok(match D::C::ENDIAN {
-      Endianness::Little => f32::from_le_bytes(bytes),
-      Endianness::Big => f32::from_be_bytes(bytes),
-    })
+    Ok(Self::from_le_bytes(bytes))
   }
 }
-impl_borrow_decode!(f32);
+impl_borrow_decode!(i8);
 
-impl<Context> Decode<Context> for f64 {
-  fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
-    decoder.claim_bytes_read(8)?;
-    let mut bytes = [0u8; 8];
-    decoder.reader().read(&mut bytes)?;
-    Ok(match D::C::ENDIAN {
-      Endianness::Little => f64::from_le_bytes(bytes),
-      Endianness::Big => f64::from_be_bytes(bytes),
-    })
-  }
-}
-impl_borrow_decode!(f64);
-
-impl<Context, T: Decode<Context>> Decode<Context> for Wrapping<T> {
-  fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
-    Ok(Wrapping(T::decode(decoder)?))
-  }
-}
-impl<'de, Context, T: BorrowDecode<'de, Context>> BorrowDecode<'de, Context> for Wrapping<T> {
-  fn borrow_decode<D: BorrowDecoder<'de, Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
-    Ok(Wrapping(T::borrow_decode(decoder)?))
-  }
+/// Reject a zero payload with the precise integer type that required a nonzero value.
+macro_rules! nonzero_decoders {
+  ($($nonzero:ty => $kind:ident),+ $(,)?) => {
+    $(
+      impl<Context> Decode<Context> for $nonzero {
+        fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
+          Self::new(Decode::decode(decoder)?).ok_or(DecodeError::NonZeroTypeIsZero {
+            non_zero_type: IntegerType::$kind,
+          })
+        }
+      }
+      impl_borrow_decode!($nonzero);
+    )+
+  };
 }
 
-impl<Context, T: Decode<Context>> Decode<Context> for Reverse<T> {
-  fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
-    Ok(Reverse(T::decode(decoder)?))
-  }
+nonzero_decoders! {
+  NonZeroU8 => U8, NonZeroU16 => U16, NonZeroU32 => U32, NonZeroU64 => U64, NonZeroU128 => U128, NonZeroUsize => Usize,
+  NonZeroI8 => I8, NonZeroI16 => I16, NonZeroI32 => I32, NonZeroI64 => I64, NonZeroI128 => I128, NonZeroIsize => Isize,
 }
 
-impl<'de, Context, T: BorrowDecode<'de, Context>> BorrowDecode<'de, Context> for Reverse<T> {
-  fn borrow_decode<D: BorrowDecoder<'de, Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
-    Ok(Reverse(T::borrow_decode(decoder)?))
-  }
+/// Floating-point values use their fixed-width representation in both integer encodings.
+macro_rules! float_decoders {
+  ($($primitive:ty),+ $(,)?) => {
+    $(
+      impl<Context> Decode<Context> for $primitive {
+        fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
+          decoder.claim_bytes_read(core::mem::size_of::<Self>())?;
+          read_fixed(decoder, Self::from_le_bytes, Self::from_be_bytes)
+        }
+      }
+      impl_borrow_decode!($primitive);
+    )+
+  };
+}
+
+float_decoders!(f32, f64);
+
+/// Add a transparent wrapper after decoding the wrapped payload.
+macro_rules! wrapper_decoders {
+  ($($wrapper:ident => $constructor:expr),+ $(,)?) => {
+    $(
+      impl<Context, T: Decode<Context>> Decode<Context> for $wrapper<T> {
+        fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
+          T::decode(decoder).map($constructor)
+        }
+      }
+
+      impl<'de, Context, T: BorrowDecode<'de, Context>> BorrowDecode<'de, Context> for $wrapper<T> {
+        fn borrow_decode<D: BorrowDecoder<'de, Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
+          T::borrow_decode(decoder).map($constructor)
+        }
+      }
+    )+
+  };
+}
+
+wrapper_decoders! {
+  Wrapping => Wrapping,
+  Reverse => Reverse,
+  Cell => Cell::new,
+  RefCell => RefCell::new,
 }
 
 impl<Context> Decode<Context> for char {
   fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
-    let mut array = [0u8; 4];
-
-    // Look at the first byte to see how many bytes must be read
-    decoder.reader().read(&mut array[..1])?;
-
-    let width = utf8_char_width(array[0]);
-    if width == 0 {
-      return Err(DecodeError::InvalidCharEncoding(array));
-    }
-    // Normally we have to `.claim_bytes_read` before reading, however in this
-    // case the amount of bytes read from `char` can vary wildly, and it should
-    // only read up to 4 bytes too much.
+    let mut array = [0_u8; 4];
+    let [ref mut lead, ref mut tail @ ..] = array;
+    decoder.reader().read(from_mut(lead))?;
+    let (width, suffix) = match *lead {
+      0x00..=0x7f => {
+        decoder.claim_bytes_read(1)?;
+        return Ok(Self::from(*lead));
+      }
+      0xc2..=0xdf => (2, &mut tail[..1]),
+      0xe0..=0xef => (3, &mut tail[..2]),
+      0xf0..=0xf4 => (4, &mut tail[..]),
+      _ => return Err(DecodeError::InvalidCharEncoding(array)),
+    };
+    // The leading byte determines the claim, so it must be read before reserving the budget.
     decoder.claim_bytes_read(width)?;
-    if width == 1 {
-      return Ok(array[0] as char);
-    }
-
-    // read the remaining pain
-    decoder.reader().read(&mut array[1..width])?;
-    let res = core::str::from_utf8(&array[..width])
-      .ok()
-      .and_then(|s| s.chars().next())
-      .ok_or(DecodeError::InvalidCharEncoding(array))?;
-    Ok(res)
+    decoder.reader().read(suffix)?;
+    array
+      .get(..width)
+      .and_then(|bytes| from_utf8(bytes).ok())
+      .and_then(|text| text.chars().next())
+      .ok_or(DecodeError::InvalidCharEncoding(array))
   }
 }
 impl_borrow_decode!(char);
 
 impl<'a, 'de: 'a, Context> BorrowDecode<'de, Context> for &'a [u8] {
+  #[inline]
   fn borrow_decode<D: BorrowDecoder<'de, Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
     let len = super::decode_slice_len(decoder)?;
     decoder.claim_bytes_read(len)?;
@@ -450,41 +341,109 @@ impl<'a, 'de: 'a, Context> BorrowDecode<'de, Context> for &'a [u8] {
 }
 
 impl<'a, 'de: 'a, Context> BorrowDecode<'de, Context> for &'a str {
+  #[inline]
   fn borrow_decode<D: BorrowDecoder<'de, Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
     let slice = <&[u8]>::borrow_decode(decoder)?;
-    core::str::from_utf8(slice).map_err(|inner| DecodeError::Utf8 {
+    from_utf8(slice).map_err(|inner| DecodeError::Utf8 {
       inner,
     })
   }
+
+  #[inline]
+  fn borrow_decode_array<const N: usize, D: BorrowDecoder<'de, Context = Context>>(decoder: &mut D) -> Result<[Self; N], DecodeError> {
+    if N == 0 || D::C::LIMIT.is_some() {
+      return decode_array_elements(decoder, Self::borrow_decode);
+    }
+    let reader = decoder.borrow_reader();
+    let Some(input) = reader.peek_borrowed() else {
+      return decode_array_elements(decoder, Self::borrow_decode);
+    };
+    match D::C::INT_ENCODING {
+      IntEncoding::Variable => {
+        let mut buffered = SliceReader::new(input);
+        let strings = array_init::try_array_init(|_| read_buffered_varint_str(&mut buffered, D::C::ENDIAN));
+        reader.consume(input.len().wrapping_sub(buffered.slice.len()));
+        strings
+      }
+      IntEncoding::Fixed => {
+        let Some((strings, consumed)) = buffered_fixed_str_array::<N>(input, D::C::ENDIAN) else {
+          return decode_array_elements(decoder, Self::borrow_decode);
+        };
+        reader.consume(consumed);
+        Ok(strings)
+      }
+    }
+  }
+}
+
+/// Read one variable-length string with the scalar error and cursor semantics.
+#[inline]
+#[allow(
+  clippy::single_call_fn,
+  reason = "owns the scalar length and UTF-8 errors for the buffered variable-length array"
+)]
+fn read_buffered_varint_str<'de>(reader: &mut SliceReader<'de>, endian: Endianness) -> Result<&'de str, DecodeError> {
+  let wire_length = VarintWire::decode_length(reader, endian)?;
+  let len = usize::try_from(wire_length).or(Err(DecodeError::OutsideUsizeRange(wire_length)))?;
+  let text = reader.take_bytes(len)?;
+  from_utf8(text).map_err(|inner| DecodeError::Utf8 {
+    inner,
+  })
+}
+
+/// Validate an array's UTF-8 once when ASCII length prefixes separate its string payloads.
+#[inline]
+#[allow(
+  clippy::single_call_fn,
+  reason = "owns the multi-string validation that must finish before the borrowed reader can advance"
+)]
+fn buffered_fixed_str_array<const N: usize>(input: &[u8], endian: Endianness) -> Option<([&str; N], usize)> {
+  let mut remaining = input;
+  let spans: [Range<usize>; N] = array_init::try_array_init(|_| {
+    let (len, payload) = split_ascii_fixed_length(remaining, endian).ok_or(())?;
+    let tail = payload.get(len..).ok_or(())?;
+    // Both lengths come from suffixes of the original input.
+    let start = input.len().wrapping_sub(payload.len());
+    let end = input.len().wrapping_sub(tail.len());
+    remaining = tail;
+    Ok::<_, ()>(start..end)
+  })
+  .ok()?;
+  let consumed = input.len().wrapping_sub(remaining.len());
+  // An ASCII prefix starts at a character boundary and cannot complete a preceding sequence.
+  let text = from_utf8(input.get(..consumed)?).ok()?;
+  let mut strings = [""; N];
+  for (destination, span) in strings.iter_mut().zip(&spans) {
+    *destination = text.get(span.start..span.end)?;
+  }
+  Some((strings, consumed))
+}
+
+/// Read one fixed length prefix whose ASCII bytes separate two UTF-8 payloads.
+#[inline]
+#[allow(
+  clippy::single_call_fn,
+  reason = "owns the byte-order and ASCII preconditions for whole-array UTF-8 validation"
+)]
+fn split_ascii_fixed_length(remaining: &[u8], endian: Endianness) -> Option<(usize, &[u8])> {
+  let (prefix, payload) = remaining.split_first_chunk::<8>()?;
+  if !prefix.is_ascii() {
+    return None;
+  }
+  let length = match endian {
+    Endianness::Little => u64::from_le_bytes(*prefix),
+    Endianness::Big => u64::from_be_bytes(*prefix),
+  };
+  Some((usize::try_from(length).ok()?, payload))
 }
 
 impl<Context, T, const N: usize> Decode<Context> for [T; N]
 where
   T: Decode<Context>,
 {
+  #[inline]
   fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
-    decoder.claim_bytes_read(core::mem::size_of::<[T; N]>())?;
-
-    if unty::type_equal::<T, u8>() {
-      let mut buf = [0u8; N];
-      decoder.reader().read(&mut buf)?;
-      let ptr = &mut buf as *mut _ as *mut [T; N];
-
-      // Safety: we know that T is a u8, so it is perfectly safe to
-      // translate an array of u8 into an array of T
-      let res = unsafe { ptr.read() };
-      Ok(res)
-    } else {
-      let result = super::impl_core::collect_into_array(&mut (0..N).map(|_| {
-        // See the documentation on `unclaim_bytes_read` as to why we're doing this here
-        decoder.unclaim_bytes_read(core::mem::size_of::<T>());
-        T::decode(decoder)
-      }));
-
-      // result is only None if N does not match the values of `(0..N)`, which it always should
-      // So this unwrap should never occur
-      result.unwrap()
-    }
+    T::decode_array(decoder)
   }
 }
 
@@ -492,29 +451,9 @@ impl<'de, T, const N: usize, Context> BorrowDecode<'de, Context> for [T; N]
 where
   T: BorrowDecode<'de, Context>,
 {
+  #[inline]
   fn borrow_decode<D: BorrowDecoder<'de, Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
-    decoder.claim_bytes_read(core::mem::size_of::<[T; N]>())?;
-
-    if unty::type_equal::<T, u8>() {
-      let mut buf = [0u8; N];
-      decoder.reader().read(&mut buf)?;
-      let ptr = &mut buf as *mut _ as *mut [T; N];
-
-      // Safety: we know that T is a u8, so it is perfectly safe to
-      // translate an array of u8 into an array of T
-      let res = unsafe { ptr.read() };
-      Ok(res)
-    } else {
-      let result = super::impl_core::collect_into_array(&mut (0..N).map(|_| {
-        // See the documentation on `unclaim_bytes_read` as to why we're doing this here
-        decoder.unclaim_bytes_read(core::mem::size_of::<T>());
-        T::borrow_decode(decoder)
-      }));
-
-      // result is only None if N does not match the values of `(0..N)`, which it always should
-      // So this unwrap should never occur
-      result.unwrap()
-    }
+    T::borrow_decode_array(decoder)
   }
 }
 
@@ -525,40 +464,29 @@ impl<Context> Decode<Context> for () {
 }
 impl_borrow_decode!(());
 
-impl<Context, T> Decode<Context> for core::marker::PhantomData<T> {
+impl<Context, T> Decode<Context> for PhantomData<T> {
   fn decode<D: Decoder<Context = Context>>(_: &mut D) -> Result<Self, DecodeError> {
-    Ok(core::marker::PhantomData)
+    Ok(Self)
   }
 }
-impl_borrow_decode!(core::marker::PhantomData<T>, T);
+impl_borrow_decode!(PhantomData<T>, T);
 
-impl<Context, T> Decode<Context> for Option<T>
-where
-  T: Decode<Context>,
-{
+/// Decode a payload only when the option discriminant is present.
+fn decode_option<T, D: Decoder>(decoder: &mut D, decode: impl FnOnce(&mut D) -> Result<T, DecodeError>) -> Result<Option<T>, DecodeError> {
+  super::decode_option_variant(decoder, type_name::<Option<T>>())?
+    .map(|()| decode(decoder))
+    .transpose()
+}
+
+impl<Context, T: Decode<Context>> Decode<Context> for Option<T> {
   fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
-    match super::decode_option_variant(decoder, core::any::type_name::<Option<T>>())? {
-      Some(_) => {
-        let val = T::decode(decoder)?;
-        Ok(Some(val))
-      }
-      None => Ok(None),
-    }
+    decode_option(decoder, T::decode)
   }
 }
 
-impl<'de, T, Context> BorrowDecode<'de, Context> for Option<T>
-where
-  T: BorrowDecode<'de, Context>,
-{
+impl<'de, Context, T: BorrowDecode<'de, Context>> BorrowDecode<'de, Context> for Option<T> {
   fn borrow_decode<D: BorrowDecoder<'de, Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
-    match super::decode_option_variant(decoder, core::any::type_name::<Option<T>>())? {
-      Some(_) => {
-        let val = T::borrow_decode(decoder)?;
-        Ok(Some(val))
-      }
-      None => Ok(None),
-    }
+    decode_option(decoder, T::borrow_decode)
   }
 }
 
@@ -568,24 +496,7 @@ where
   U: Decode<Context>,
 {
   fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
-    let is_ok = u32::decode(decoder)?;
-    match is_ok {
-      0 => {
-        let t = T::decode(decoder)?;
-        Ok(Ok(t))
-      }
-      1 => {
-        let u = U::decode(decoder)?;
-        Ok(Err(u))
-      }
-      x => Err(DecodeError::UnexpectedVariant {
-        found:     x,
-        allowed:   &crate::error::AllowedEnumVariants::Range {
-          max: 1, min: 0
-        },
-        type_name: core::any::type_name::<Result<T, U>>(),
-      }),
-    }
+    super::decode_binary_variant(decoder, |source| T::decode(source).map(Ok), |source| U::decode(source).map(Err))
   }
 }
 
@@ -595,179 +506,68 @@ where
   U: BorrowDecode<'de, Context>,
 {
   fn borrow_decode<D: BorrowDecoder<'de, Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
-    let is_ok = u32::decode(decoder)?;
-    match is_ok {
-      0 => {
-        let t = T::borrow_decode(decoder)?;
-        Ok(Ok(t))
-      }
-      1 => {
-        let u = U::borrow_decode(decoder)?;
-        Ok(Err(u))
-      }
-      x => Err(DecodeError::UnexpectedVariant {
-        found:     x,
-        allowed:   &crate::error::AllowedEnumVariants::Range {
-          max: 1, min: 0
-        },
-        type_name: core::any::type_name::<Result<T, U>>(),
-      }),
-    }
-  }
-}
-
-impl<Context, T> Decode<Context> for Cell<T>
-where
-  T: Decode<Context>,
-{
-  fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
-    let t = T::decode(decoder)?;
-    Ok(Cell::new(t))
-  }
-}
-
-impl<'de, T, Context> BorrowDecode<'de, Context> for Cell<T>
-where
-  T: BorrowDecode<'de, Context>,
-{
-  fn borrow_decode<D: BorrowDecoder<'de, Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
-    let t = T::borrow_decode(decoder)?;
-    Ok(Cell::new(t))
-  }
-}
-
-impl<Context, T> Decode<Context> for RefCell<T>
-where
-  T: Decode<Context>,
-{
-  fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
-    let t = T::decode(decoder)?;
-    Ok(RefCell::new(t))
-  }
-}
-
-impl<'de, T, Context> BorrowDecode<'de, Context> for RefCell<T>
-where
-  T: BorrowDecode<'de, Context>,
-{
-  fn borrow_decode<D: BorrowDecoder<'de, Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
-    let t = T::borrow_decode(decoder)?;
-    Ok(RefCell::new(t))
+    super::decode_binary_variant(decoder, |source| T::borrow_decode(source).map(Ok), |source| U::borrow_decode(source).map(Err))
   }
 }
 
 impl<Context> Decode<Context> for Duration {
   fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
-    const NANOS_PER_SEC: u64 = 1_000_000_000;
     let secs: u64 = Decode::decode(decoder)?;
     let nanos: u32 = Decode::decode(decoder)?;
-    if secs.checked_add(u64::from(nanos) / NANOS_PER_SEC).is_none() {
-      return Err(DecodeError::InvalidDuration {
+    Self::from_secs(secs)
+      .checked_add(Self::from_nanos(u64::from(nanos)))
+      .ok_or(DecodeError::InvalidDuration {
         secs,
         nanos,
-      });
-    }
-    Ok(Duration::new(secs, nanos))
+      })
   }
 }
 impl_borrow_decode!(Duration);
 
-impl<Context, T> Decode<Context> for Range<T>
-where
-  T: Decode<Context>,
-{
+/// Construct a native range after reading its two endpoints in order.
+macro_rules! range_decoders {
+  ($($range:ident => $create:expr),+ $(,)?) => {
+    $(
+      impl<Context, T: Decode<Context>> Decode<Context> for $range<T> {
+        fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
+          let (start, end) = <(T, T)>::decode(decoder)?;
+          Ok(($create)(start, end))
+        }
+      }
+
+      impl<'de, Context, T: BorrowDecode<'de, Context>> BorrowDecode<'de, Context> for $range<T> {
+        fn borrow_decode<D: BorrowDecoder<'de, Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
+          let (start, end) = <(T, T)>::borrow_decode(decoder)?;
+          Ok(($create)(start, end))
+        }
+      }
+    )+
+  };
+}
+
+range_decoders! {
+  Range => |start, end| start..end,
+  RangeInclusive => RangeInclusive::new,
+}
+
+/// Decode the three range-bound discriminants shared by owned and borrowed codecs.
+fn decode_bound<T, D: Decoder>(decoder: &mut D, decode: impl FnOnce(&mut D) -> Result<T, DecodeError>) -> Result<Bound<T>, DecodeError> {
+  match u32::decode(decoder)? {
+    0 => Ok(Bound::Unbounded),
+    1 => decode(decoder).map(Bound::Included),
+    2 => decode(decoder).map(Bound::Excluded),
+    found => Err(super::unexpected_variant::<Bound<T>, 2>(found)),
+  }
+}
+
+impl<Context, T: Decode<Context>> Decode<Context> for Bound<T> {
   fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
-    let min = T::decode(decoder)?;
-    let max = T::decode(decoder)?;
-    Ok(min..max)
+    decode_bound(decoder, T::decode)
   }
 }
-impl<'de, T, Context> BorrowDecode<'de, Context> for Range<T>
-where
-  T: BorrowDecode<'de, Context>,
-{
+
+impl<'de, Context, T: BorrowDecode<'de, Context>> BorrowDecode<'de, Context> for Bound<T> {
   fn borrow_decode<D: BorrowDecoder<'de, Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
-    let min = T::borrow_decode(decoder)?;
-    let max = T::borrow_decode(decoder)?;
-    Ok(min..max)
+    decode_bound(decoder, T::borrow_decode)
   }
-}
-
-impl<Context, T> Decode<Context> for RangeInclusive<T>
-where
-  T: Decode<Context>,
-{
-  fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
-    let min = T::decode(decoder)?;
-    let max = T::decode(decoder)?;
-    Ok(RangeInclusive::new(min, max))
-  }
-}
-
-impl<'de, T, Context> BorrowDecode<'de, Context> for RangeInclusive<T>
-where
-  T: BorrowDecode<'de, Context>,
-{
-  fn borrow_decode<D: BorrowDecoder<'de, Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
-    let min = T::borrow_decode(decoder)?;
-    let max = T::borrow_decode(decoder)?;
-    Ok(RangeInclusive::new(min, max))
-  }
-}
-
-impl<T, Context> Decode<Context> for Bound<T>
-where
-  T: Decode<Context>,
-{
-  fn decode<D: Decoder<Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
-    match u32::decode(decoder)? {
-      0 => Ok(Bound::Unbounded),
-      1 => Ok(Bound::Included(T::decode(decoder)?)),
-      2 => Ok(Bound::Excluded(T::decode(decoder)?)),
-      x => Err(DecodeError::UnexpectedVariant {
-        allowed:   &crate::error::AllowedEnumVariants::Range {
-          max: 2, min: 0
-        },
-        found:     x,
-        type_name: core::any::type_name::<Bound<T>>(),
-      }),
-    }
-  }
-}
-
-impl<'de, T, Context> BorrowDecode<'de, Context> for Bound<T>
-where
-  T: BorrowDecode<'de, Context>,
-{
-  fn borrow_decode<D: BorrowDecoder<'de, Context = Context>>(decoder: &mut D) -> Result<Self, DecodeError> {
-    match u32::decode(decoder)? {
-      0 => Ok(Bound::Unbounded),
-      1 => Ok(Bound::Included(T::borrow_decode(decoder)?)),
-      2 => Ok(Bound::Excluded(T::borrow_decode(decoder)?)),
-      x => Err(DecodeError::UnexpectedVariant {
-        allowed:   &crate::error::AllowedEnumVariants::Range {
-          max: 2, min: 0
-        },
-        found:     x,
-        type_name: core::any::type_name::<Bound<T>>(),
-      }),
-    }
-  }
-}
-
-const UTF8_CHAR_WIDTH: [u8; 256] = [
-  1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, // 0x1F
-  1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, // 0x3F
-  1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, // 0x5F
-  1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, // 0x7F
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, // 0x9F
-  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, // 0xBF
-  0, 0, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, // 0xDF
-  3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, // 0xEF
-  4, 4, 4, 4, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, // 0xFF
-];
-
-// This function is a copy of core::str::utf8_char_width
-const fn utf8_char_width(b: u8) -> usize {
-  UTF8_CHAR_WIDTH[b as usize] as usize
 }

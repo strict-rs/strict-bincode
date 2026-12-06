@@ -1,69 +1,114 @@
+//! Compare legacy and native encodings on shared compatibility fixtures.
 #![cfg(test)]
 
+use core::fmt::Debug;
+
 use ::rand::RngExt;
-use bincode::Options;
+use bincode::Options as _;
+use bincode::config as bincode_config;
+use bincode::config::Config;
+use bincode::config::Endianness;
+use bincode::config::IntEncoding;
+use bincode::error::DecodeError;
+use bincode::error::EncodeError;
+use bincode::serde as bincode_serde;
+use serde::de as serde_de;
+use strict_test_support::PredicateFailure;
+use strict_test_support::ensure_that;
 
 mod membership;
 mod misc;
 mod rand;
 mod sway;
 
-/// Test that all three API surfaces (native encode/decode, serde encode/decode,
-/// and v1-compatible serialize/deserialize) produce identical output for a given value
-/// and config.
-pub fn test_same_with_config<T, C>(t: &T, config: C)
-where
-  T: bincode::Encode + bincode::Decode<()> + serde::Serialize + serde::de::DeserializeOwned + core::fmt::Debug + PartialEq,
-  C: bincode::config::Config + Copy,
-{
-  // v1-compatible API (Options trait — serialize/deserialize)
-  let compat_encoded = config.serialize(t).unwrap();
+/// Native outcomes for a single API compatibility trial and its selected wire format.
+type Trial<T> = (
+  Endianness,
+  IntEncoding,
+  [Result<Vec<u8>, EncodeError>; 3],
+  Option<Result<T, DecodeError>>,
+  Option<[Result<(T, usize), DecodeError>; 3]>,
+);
 
-  println!("Encoded {t:?} as {compat_encoded:?}");
+/// Keep the fixture and the full outcomes for every supported endianness and integer encoding.
+type Checks<T> = (T, [Trial<T>; 4]);
 
-  // Native API (encode_to_vec)
-  let native_encoded = bincode::encode_to_vec(t, config).unwrap();
-  assert_eq!(
-    compat_encoded,
-    native_encoded,
-    "{t:?} encodes differently between the v1-compatible and native APIs\nbincode config {:?}",
-    core::any::type_name::<C>(),
-  );
+pub(crate) type CompatibilityResult<T> = Result<Checks<T>, Box<PredicateFailure<Checks<T>>>>;
 
-  // Serde API (serde::encode_to_vec)
-  let serde_encoded = bincode::serde::encode_to_vec(t, config).unwrap();
-  assert_eq!(compat_encoded, serde_encoded, "{t:?} encodes differently between the v1-compatible and serde APIs");
-
-  // Deserialize via the v1-compatible API
-  let compat_decoded: T = config.deserialize(&compat_encoded).unwrap();
-  assert_eq!(&compat_decoded, t);
-
-  // Deserialize via the native API
-  let native_decoded: T = bincode::decode_from_slice(&compat_encoded, config).unwrap().0;
-  assert_eq!(&native_decoded, t);
-
-  // Deserialize via the serde API
-  let serde_decoded: T = bincode::serde::decode_from_slice(&compat_encoded, config).unwrap().0;
-  assert_eq!(&serde_decoded, t);
+/// A fixture that can report all API outcomes for one wire configuration.
+pub(crate) trait Compatible: Debug + PartialEq + Sized {
+  fn observe(&self, config: impl Config) -> Trial<Self>;
 }
 
-pub fn test_same<T>(t: T)
+impl<T> Compatible for T
 where
-  T: bincode::Encode + bincode::Decode<()> + serde::Serialize + serde::de::DeserializeOwned + core::fmt::Debug + PartialEq,
+  T: bincode::Encode
+    + bincode::Decode<()>
+    + for<'de> bincode::BorrowDecode<'de, ()>
+    + serde::Serialize
+    + serde_de::DeserializeOwned
+    + Debug
+    + PartialEq,
 {
-  // legacy() = fixint + little-endian (matches v1 default internal config)
-  test_same_with_config(&t, bincode::config::legacy());
-
-  // Check a bunch of different configs:
-  test_same_with_config(&t, bincode::config::legacy().with_big_endian().with_variable_int_encoding());
-  test_same_with_config(&t, bincode::config::legacy().with_little_endian().with_variable_int_encoding());
-  test_same_with_config(&t, bincode::config::legacy().with_big_endian().with_fixed_int_encoding());
-  test_same_with_config(&t, bincode::config::legacy().with_little_endian().with_fixed_int_encoding());
+  fn observe(&self, config: impl Config) -> Trial<Self> {
+    let encoded = [
+      config.serialize(self),
+      bincode::encode_to_vec(self, config),
+      bincode_serde::encode_to_vec(self, config),
+    ];
+    let wire = encoded.first().and_then(|outcome| outcome.as_ref().ok());
+    let compat = wire.map(|bytes| config.deserialize(bytes));
+    let decodes = wire.map(|bytes| {
+      [
+        bincode::decode_from_slice(bytes, config),
+        bincode::borrow_decode_from_slice(bytes, config),
+        bincode_serde::decode_from_slice(bytes, config),
+      ]
+    });
+    (config.endianness(), config.int_encoding(), encoded, compat, decodes)
+  }
 }
 
-pub fn gen_string(rng: &mut impl RngExt) -> String {
-  let len = rng.random_range(0..100usize);
-  let mut result = String::with_capacity(len * 4);
+/// Require successful, equal encodings and complete reads of the original value.
+#[allow(
+  clippy::single_call_fn,
+  reason = "keeps the full wire compatibility predicate independent of the configuration matrix"
+)]
+fn agrees<T: PartialEq>(fixture: &T, trial: &Trial<T>) -> bool {
+  let (_, _, ref encoded, ref compat, ref decoded) = *trial;
+  let [Ok(ref v1), Ok(ref native), Ok(ref serde)] = *encoded else { return false };
+  let Some(Ok(ref compatible)) = *compat else { return false };
+  let Some(read_results) = decoded.as_ref() else { return false };
+  v1 == native
+    && native == serde
+    && compatible == fixture
+    && read_results.iter().all(|outcome| {
+      outcome.as_ref().is_ok_and(|trial_subject| {
+        let (ref payload, ref consumed) = *trial_subject;
+        payload == fixture && *consumed == v1.len()
+      })
+    })
+}
+
+/// Require the v1-compatible, native and Serde APIs to agree on bytes, payloads and consumption.
+pub(crate) fn test_same<T: Compatible>(fixture: T) -> CompatibilityResult<T> {
+  let config = bincode_config::legacy();
+  let trials = [
+    fixture.observe(config),
+    fixture.observe(config.with_big_endian()),
+    fixture.observe(config.with_variable_int_encoding()),
+    fixture.observe(config.with_variable_int_encoding().with_big_endian()),
+  ];
+  ensure_that((fixture, trials), "native, Serde and v1-compatible APIs share the same wire format", |trial_subject| {
+    let (ref original_fixture, ref recorded_trials) = *trial_subject;
+    recorded_trials.iter().all(|trial| agrees(original_fixture, trial))
+  })
+  .map_err(Box::new)
+}
+
+pub(crate) fn gen_string(rng: &mut impl RngExt) -> String {
+  let len = rng.random_range(0..100_usize);
+  let mut result = String::with_capacity(len.saturating_mul(4));
   for _ in 0..len {
     result.push(rng.random_range('\0'..char::MAX));
   }

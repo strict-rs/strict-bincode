@@ -1,0 +1,29 @@
+[package]
+name = "bincode-benchmarks"
+description = "Comparative performance benchmarks for Bincode"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+authors.workspace = true
+readme = "README.md"
+keywords = ["serialization", "benchmark"]
+categories = ["development-tools::profiling"]
+
+[dependencies]
+array-init.workspace = true
+bincode.workspace = true
+itertools.workspace = true
+
+[dev-dependencies]
+criterion.workspace = true
+strict-test-support.workspace = true
+
+[[bench]]
+name = "fixed_arrays"
+harness = false
+
+[lints]
+workspace = true

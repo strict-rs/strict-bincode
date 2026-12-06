@@ -8,30 +8,30 @@ use std::process::ExitCode;
 pub mod extensions;
 
 /// Run the guarded repository-specific extension surface.
-#[must_use]
 pub fn run() -> ExitCode {
   template_stask::run_with_extensions(extensions::commands())
 }
 
 #[cfg(test)]
 mod tests {
-  use strict_test_support::TestFailure;
-  use strict_test_support::ensure;
-  use strict_test_support::ensure_ok;
+  use strict_test_support::PredicateFailure;
+  use strict_test_support::ensure_that;
   use template_core::cli::command::CommandSurface;
+  use template_stask::RegistryResult;
 
   use super::extensions;
 
+  /// The local registry must build and expose exactly one extension router.
   #[test]
-  fn extension_registry_exposes_only_the_local_x_router() -> Result<(), TestFailure> {
-    let command_set = ensure_ok(extensions::commands(), "the local extension registry must build")?;
-    let descriptors = command_set.descriptors();
-    ensure(
-      descriptors.len() == 1
-        && descriptors
-          .first()
-          .is_some_and(|descriptor| descriptor.name() == "x" && descriptor.surface() == CommandSurface::StaskExtension),
-      "the consumer runner must expose only the local x extension surface",
-    )
+  fn extension_registry_exposes_only_the_local_x_router() -> Result<(), PredicateFailure<RegistryResult<()>>> {
+    ensure_that(extensions::commands(), "the local registry must build and expose only the x extension surface", |registration| {
+      registration.as_ref().is_ok_and(|command_set| {
+        matches!(
+          command_set.descriptors().as_slice(),
+          [descriptor] if descriptor.name() == "x" && descriptor.surface() == CommandSurface::StaskExtension
+        )
+      })
+    })
+    .map(drop)
   }
 }

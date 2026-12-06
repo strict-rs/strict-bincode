@@ -1,81 +1,66 @@
-// https://github.com/bincode-org/bincode/issues/618
+//! Compare string-heavy messages on native and Serde APIs using the same fixtures.
 
 use std::hint::black_box;
 
 use bincode::Decode;
 use bincode::Encode;
+use bincode::config as bincode_config;
+use bincode::error::EncodeError;
 use criterion::Criterion;
-use criterion::criterion_group;
-use criterion::criterion_main;
 use serde::Deserialize;
 use serde::Serialize;
 
-#[derive(Serialize, Deserialize, Default, Encode, Decode)]
-pub struct MyStruct {
-  pub v:      Vec<String>,
-  pub string: String,
-  pub number: usize,
+/// The mixed string and integer fields from the issue 618 workload.
+#[derive(Serialize, Deserialize, Encode, Decode)]
+struct Message {
+  /// Variable-length repeated numeric strings.
+  strings: Vec<String>,
+  /// Common text field present on every record.
+  title:   String,
+  /// Common numeric field present on every record.
+  number:  usize,
 }
 
-impl MyStruct {
-  #[inline]
-  pub fn new(v: Vec<String>, string: String, number: usize) -> Self {
-    Self {
-      v,
-      string,
-      number,
-    }
-  }
-}
-
-fn build_data(size: usize) -> Vec<MyStruct> {
+/// Produce messages with increasing string counts and matching scalar fields.
+#[allow(
+  clippy::single_call_fn,
+  reason = "owns the common input distribution used by all string benchmark cases"
+)]
+fn build_messages(size: usize) -> Vec<Message> {
   (0..size)
-    .map(|i| {
-      let vec: Vec<String> = (0..i).map(|i| i.to_string().repeat(100)).collect();
-      MyStruct::new(vec, size.to_string(), size)
+    .map(|count| Message {
+      strings: (0..count).map(|index| index.to_string().repeat(100)).collect(),
+      title:   size.to_string(),
+      number:  size,
     })
     .collect()
 }
 
-fn index_item_decode(c: &mut Criterion) {
-  let data = build_data(100);
+/// Retain each encoder's typed result if the benchmark inputs cannot share a wire representation.
+type WireEncoding = Result<Vec<u8>, EncodeError>;
 
-  c.bench_function("bench v1-compatible (legacy serde)", |b| {
-    b.iter(|| {
-      let _ = black_box(bincode::serialize(black_box(&data))).unwrap();
-    });
-  });
-
-  let config = bincode::config::standard();
-  c.bench_function("bench native (standard)", |b| {
-    b.iter(|| {
-      let _ = black_box(bincode::encode_to_vec(black_box(&data), config)).unwrap();
-    });
-  });
-
-  let config = bincode::config::legacy();
-  c.bench_function("bench native (legacy)", |b| {
-    b.iter(|| {
-      let _ = black_box(bincode::encode_to_vec(black_box(&data), config)).unwrap();
-    });
-  });
-
-  let encoded_legacy = bincode::serialize(&data).unwrap();
-  let encoded_native = bincode::encode_to_vec(&data, config).unwrap();
-  assert_eq!(encoded_legacy, encoded_native);
-
-  c.bench_function("bench v1-compatible decode (legacy serde)", |b| {
-    b.iter(|| {
-      let _: Vec<MyStruct> = black_box(bincode::deserialize(black_box(&encoded_legacy))).unwrap();
-    });
-  });
-
-  c.bench_function("bench native decode (legacy)", |b| {
-    b.iter(|| {
-      let _: (Vec<MyStruct>, _) = black_box(bincode::decode_from_slice(black_box(&encoded_legacy), config)).unwrap();
-    });
-  });
+fn main() -> Result<(), Box<(WireEncoding, WireEncoding)>> {
+  let messages = build_messages(100);
+  let standard = bincode_config::standard();
+  let legacy = bincode_config::legacy();
+  let encoded = (bincode::serialize(&messages), bincode::encode_to_vec(&messages, legacy));
+  let wire = match encoded {
+    (Ok(serde_bytes), Ok(native_bytes)) if serde_bytes == native_bytes => serde_bytes,
+    outcomes => return Err(Box::new(outcomes)),
+  };
+  Criterion::default()
+    .configure_from_args()
+    .bench_function("bench v1-compatible (legacy serde)", |bencher| bencher.iter(|| black_box(bincode::serialize(black_box(&messages)))))
+    .bench_function("bench native (standard)", |bencher| {
+      bencher.iter(|| black_box(bincode::encode_to_vec(black_box(&messages), standard)));
+    })
+    .bench_function("bench native (legacy)", |bencher| bencher.iter(|| black_box(bincode::encode_to_vec(black_box(&messages), legacy))))
+    .bench_function("bench v1-compatible decode (legacy serde)", |bencher| {
+      bencher.iter(|| black_box(bincode::deserialize::<Vec<Message>>(black_box(&wire))));
+    })
+    .bench_function("bench native decode (legacy)", |bencher| {
+      bencher.iter(|| black_box(bincode::decode_from_slice::<Vec<Message>, _>(black_box(&wire), legacy)));
+    })
+    .final_summary();
+  Ok(())
 }
-
-criterion_group!(benches, index_item_decode);
-criterion_main!(benches);
