@@ -112,7 +112,9 @@ checksum = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
 [[package]]
 name = "bpaf"
 version = "0.10.0"
-source = "git+https://github.com/strict-rs/strict-bpaf.git?branch=async#03cc38fb05bb49db2cdde678d06225dfc26ba39f"
+dependencies = [
+ "thiserror",
+]
 
 [[package]]
 name = "bstr"
@@ -172,7 +174,6 @@ dependencies = [
 [[package]]
 name = "chrono"
 version = "0.5.0"
-source = "git+https://github.com/strict-rs/strict-chrono.git?branch=strict#7931c59a8788c963f230337200073b16239b3161"
 dependencies = [
  "iana-time-zone",
  "js-sys",
@@ -180,7 +181,7 @@ dependencies = [
  "serde",
  "strict-system-clock",
  "strict-windows",
- "thiserror 2.0.21",
+ "thiserror",
  "wasm-bindgen",
 ]
 
@@ -250,9 +251,9 @@ checksum = "7704b5fdd17b18ae31c4c1da5a2e0305a2bf17b5249300a9ee9ed7b72114c636"
 
 [[package]]
 name = "cpufeatures"
-version = "0.3.1"
+version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5ca28b0ae3115b884660db4118d803791fd6756b6e88f39c0f3f7859060d7566"
+checksum = "792875f53bfca91efff5671af88fdc4e2522c9f2252002f23045316c3aaaba4f"
 dependencies = [
  "libc",
 ]
@@ -395,9 +396,9 @@ dependencies = [
 
 [[package]]
 name = "getrandom"
-version = "0.4.3"
+version = "0.4.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "300e883d756b2e4ec94e02791f39b04b522276138852cfc41d9fb7e904106099"
+checksum = "5f75376cdd048a779756122d303fbc591883b726d51683b0d6f681990d188f3f"
 dependencies = [
  "cfg-if",
  "libc",
@@ -511,8 +512,6 @@ checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 [[package]]
 name = "js-sys"
 version = "0.3.107"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8dc09d2154098bbf4ef54eab6b117a3c24cbbffe94046b16ee6d6d4510584d3a"
 dependencies = [
  "cfg-if",
  "futures-util",
@@ -540,8 +539,6 @@ checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
 [[package]]
 name = "lock_api"
 version = "0.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "65d91b22da179613dcf4d6ec8349563f52a363f6849e03b00dd0a185ec4a59af"
 dependencies = [
  "scopeguard",
 ]
@@ -555,36 +552,35 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 [[package]]
 name = "logos"
 version = "0.17.0"
-source = "git+https://github.com/strict-rs/strict-logos.git?branch=upgrade#814aeddafd92746f742f4d89663de688b6c8bf0f"
 dependencies = [
  "logos-derive",
+ "thiserror",
 ]
 
 [[package]]
 name = "logos-codegen"
 version = "0.17.0"
-source = "git+https://github.com/strict-rs/strict-logos.git?branch=upgrade#814aeddafd92746f742f4d89663de688b6c8bf0f"
 dependencies = [
  "proc-macro2",
  "quote",
  "regex-automata",
  "regex-syntax",
  "syn 3.0.10",
+ "thiserror",
 ]
 
 [[package]]
 name = "logos-derive"
 version = "0.17.0"
-source = "git+https://github.com/strict-rs/strict-logos.git?branch=upgrade#814aeddafd92746f742f4d89663de688b6c8bf0f"
 dependencies = [
  "logos-codegen",
 ]
 
 [[package]]
 name = "memchr"
-version = "2.8.3"
+version = "2.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
+checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 
 [[package]]
 name = "moto-rt"
@@ -644,8 +640,6 @@ dependencies = [
 [[package]]
 name = "parking_lot"
 version = "0.13.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a9cf937ca4e1d0b7578784559063422fc39ae7c5a00f02471f2614d5486fd226"
 dependencies = [
  "lock_api",
  "parking_lot_core",
@@ -654,8 +648,6 @@ dependencies = [
 [[package]]
 name = "parking_lot_core"
 version = "0.10.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9cfff060068cc18aa7815010fcaf80c68c7fb9e85fc7f5c0f9bf142c21d19826"
 dependencies = [
  "libc",
  "redox_syscall",
@@ -706,8 +698,6 @@ checksum = "4a6394b9e965e73d0a289ee54f589087e2c676aedf60885baf52c76b771e4958"
 [[package]]
 name = "proc-macro2"
 version = "1.0.107"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9"
 dependencies = [
  "unicode-ident",
 ]
@@ -723,15 +713,15 @@ dependencies = [
 
 [[package]]
 name = "r-efi"
-version = "6.0.0"
+version = "7.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
+checksum = "985ede7b27e96936c369ba18787c9178af0ef38d130792fc88e936242a7071c4"
 
 [[package]]
 name = "rand"
-version = "0.10.4"
+version = "0.10.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8f6fa277c67e6ea590466f04c3fe82cb509f0864fe470643e5570de9514a9b11"
+checksum = "c3c39e495a89562f371647a166266ac5e2e5e1734a9961edbf41222eab2697d7"
 dependencies = [
  "chacha20",
  "getrandom",
@@ -805,14 +795,13 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 [[package]]
 name = "rowan"
 version = "0.17.0"
-source = "git+https://github.com/strict-rs/strict-rowan.git?branch=strict#0a54b033856acc1594afb9eb64baad04dd5f1664"
 dependencies = [
  "countme",
  "ecow",
  "hashbrown",
  "rustc-hash",
  "text-size",
- "thiserror 2.1.0",
+ "thiserror",
  "triomphe",
 ]
 
@@ -858,9 +847,9 @@ checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
 name = "serde"
-version = "1.0.229"
+version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba"
+checksum = "8437a8b4601ee770ce0c773480d21c760ee62f8fd64acfa662c4ab70a984f7a9"
 dependencies = [
  "serde_core",
  "serde_derive",
@@ -868,18 +857,18 @@ dependencies = [
 
 [[package]]
 name = "serde_core"
-version = "1.0.229"
+version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "67dca2c9c51e58a4791a4b1ed58308b39c64224d349a935ab5039aa360942a48"
+checksum = "10d1b8f4d9b0d838d1d99669695e4f1624eee663c864b8082bf19e9ee97d9d28"
 dependencies = [
  "serde_derive",
 ]
 
 [[package]]
 name = "serde_derive"
-version = "1.0.229"
+version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348"
+checksum = "b0ae7ca74a3d1f19b1f0505dd53c9be96d8f4b54175516764124da7422cfb85e"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -888,9 +877,9 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.154"
+version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7e9cc8b1b85264074fbcc02a88680c4096b1e47df8f739dceb03bf482f04bd6"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
  "itoa",
  "memchr",
@@ -936,62 +925,64 @@ checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
 name = "stask"
 version = "4.0.0"
 dependencies = [
- "strict-test-support",
- "template-core",
  "template-stask",
 ]
 
 [[package]]
+name = "strict-git"
+version = "0.2.0"
+dependencies = [
+ "strict-standard",
+ "thiserror",
+]
+
+[[package]]
+name = "strict-nx"
+version = "0.2.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "strict-standard"
-version = "0.1.0"
-source = "git+https://github.com/earthlings-dev/strict-standard-rs.git?branch=main#f88132c7bc9f7d8b187b312dcfdb3ec953a3b10e"
+version = "0.2.0"
 dependencies = [
  "nix",
  "rustix",
+ "strict-nx",
  "strict-system-clock",
- "strict-unix-process",
  "strict-windows",
  "tempfile",
- "thiserror 2.1.0",
+ "thiserror",
 ]
 
 [[package]]
 name = "strict-system-clock"
-version = "0.1.0"
-source = "git+https://github.com/earthlings-dev/strict-standard-rs.git?branch=main#f88132c7bc9f7d8b187b312dcfdb3ec953a3b10e"
+version = "0.2.0"
 dependencies = [
  "libc",
  "moto-rt",
  "rustix",
+ "strict-nx",
  "strict-windows",
- "thiserror 2.1.0",
+ "thiserror",
  "xous",
 ]
 
 [[package]]
 name = "strict-test-support"
-version = "0.1.1"
-source = "git+https://github.com/earthlings-dev/strict-test-support-rs.git?branch=main#48bc60ede57f4180bf6eb0d45e098fe77fcc4f5e"
+version = "0.2.0"
 dependencies = [
  "parking_lot",
  "strict-standard",
- "thiserror 2.1.0",
-]
-
-[[package]]
-name = "strict-unix-process"
-version = "0.1.0"
-source = "git+https://github.com/earthlings-dev/strict-standard-rs.git?branch=main#f88132c7bc9f7d8b187b312dcfdb3ec953a3b10e"
-dependencies = [
- "libc",
+ "thiserror",
 ]
 
 [[package]]
 name = "strict-windows"
-version = "0.1.0"
-source = "git+https://github.com/earthlings-dev/strict-standard-rs.git?branch=main#f88132c7bc9f7d8b187b312dcfdb3ec953a3b10e"
+version = "0.2.0"
 dependencies = [
- "thiserror 2.1.0",
+ "thiserror",
  "windows-sys 0.101.0",
  "winsafe",
 ]
@@ -1021,7 +1012,6 @@ dependencies = [
 [[package]]
 name = "taplo"
 version = "0.16.0"
-source = "git+https://github.com/strict-rs/strict-taplo.git?branch=strict#294beb010932e8be2ef858973adcc72f012204a0"
 dependencies = [
  "globset",
  "itertools 0.15.0",
@@ -1029,7 +1019,7 @@ dependencies = [
  "rowan",
  "serde",
  "serde_json",
- "thiserror 2.1.0",
+ "thiserror",
  "time",
 ]
 
@@ -1054,39 +1044,39 @@ dependencies = [
 
 [[package]]
 name = "template-core"
-version = "0.4.0"
-source = "git+https://github.com/earthlings-dev/template-rs.git?branch=main#e0f6c8f095c9ad8f8f26155f9f40de76cffaf705"
+version = "0.6.1"
 dependencies = [
  "anstyle",
  "bpaf",
  "parking_lot",
  "serde",
  "serde_json",
+ "strict-git",
  "strict-standard",
  "taplo",
  "tempfile",
  "template-git",
- "thiserror 2.1.0",
+ "thiserror",
  "toml",
 ]
 
 [[package]]
 name = "template-git"
-version = "0.4.0"
-source = "git+https://github.com/earthlings-dev/template-rs.git?branch=main#e0f6c8f095c9ad8f8f26155f9f40de76cffaf705"
+version = "0.6.1"
 dependencies = [
+ "parking_lot",
+ "strict-git",
  "strict-standard",
  "tempfile",
- "thiserror 2.1.0",
+ "thiserror",
 ]
 
 [[package]]
 name = "template-stask"
-version = "0.4.0"
-source = "git+https://github.com/earthlings-dev/template-rs.git?branch=main#e0f6c8f095c9ad8f8f26155f9f40de76cffaf705"
+version = "0.6.1"
 dependencies = [
  "template-core",
- "thiserror 2.1.0",
+ "thiserror",
 ]
 
 [[package]]
@@ -1106,36 +1096,14 @@ checksum = "f18aa187839b2bdb1ad2fa35ead8c4c2976b64e4363c386d45ac0f7ee85c9233"
 
 [[package]]
 name = "thiserror"
-version = "2.0.21"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "09e52cb86a36cede5cb101bf8908837b3e4c6e5e59fe7fd85c23fb56200d189e"
-dependencies = [
- "thiserror-impl 2.0.21",
-]
-
-[[package]]
-name = "thiserror"
 version = "2.1.0"
-source = "git+https://github.com/strict-rs/strict-thiserror.git?branch=strict#2373cbfd029ac84eaa1441bf7c64df2aa1cb9bb7"
 dependencies = [
- "thiserror-impl 2.1.0",
-]
-
-[[package]]
-name = "thiserror-impl"
-version = "2.0.21"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fe5197923287db20a58125f0bc85c062f7f2c892de97b18c356f9efb14b28524"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 3.0.10",
+ "thiserror-impl",
 ]
 
 [[package]]
 name = "thiserror-impl"
 version = "2.1.0"
-source = "git+https://github.com/strict-rs/strict-thiserror.git?branch=strict#2373cbfd029ac84eaa1441bf7c64df2aa1cb9bb7"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1229,8 +1197,7 @@ checksum = "0d15f4f5898bcfc5d8a8e45ed30b2f108d710c1a2e5489dbf80e078f707181bc"
 
 [[package]]
 name = "trybuild"
-version = "1.0.120"
-source = "git+https://github.com/strict-rs/strict-trybuild.git?branch=strict#27eb87d030ecb36ac583af727cac2fdcec0ae350"
+version = "1.0.126"
 dependencies = [
  "chrono",
  "glob",
@@ -1241,9 +1208,14 @@ dependencies = [
  "strict-standard",
  "target-tuple",
  "termcolor",
- "thiserror 2.0.21",
+ "thiserror",
  "toml",
+ "trybuild-build-directives",
 ]
+
+[[package]]
+name = "trybuild-build-directives"
+version = "1.0.126"
 
 [[package]]
 name = "unicode-ident"
@@ -1281,8 +1253,6 @@ dependencies = [
 [[package]]
 name = "wasm-bindgen"
 version = "0.2.130"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a0181c14ddd6c7b8b0b0132a5f1ea2f32be0d893cd3ea97b6e3b28886b8a3d1c"
 dependencies = [
  "cfg-if",
  "rustversion",
@@ -1293,8 +1263,6 @@ dependencies = [
 [[package]]
 name = "wasm-bindgen-macro"
 version = "0.2.130"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6e931a02a39abdbf66966fc35902b5ed58344750a70885bed4ebb3d8eaf28ed9"
 dependencies = [
  "quote",
  "wasm-bindgen-macro-support",
@@ -1303,8 +1271,6 @@ dependencies = [
 [[package]]
 name = "wasm-bindgen-macro-support"
 version = "0.2.130"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2ca4b54280e455bd831e33a6b8e734baf432fe63fbc35c42ac14ce67a043a53a"
 dependencies = [
  "bumpalo",
  "proc-macro2",
@@ -1316,8 +1282,6 @@ dependencies = [
 [[package]]
 name = "wasm-bindgen-shared"
 version = "0.2.130"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3b1f9c3798725016c6ee5f2f57869ec0831e8bbc0ab0310a86e787e97f41389e"
 dependencies = [
  "unicode-ident",
 ]
@@ -1325,8 +1289,6 @@ dependencies = [
 [[package]]
 name = "web-sys"
 version = "0.3.107"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d7d179596ff5ec0f6de4db64d54011bde6289cc49603d3a6e4ce3f329207ab88"
 dependencies = [
  "js-sys",
  "wasm-bindgen",
@@ -1407,7 +1369,7 @@ checksum = "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5"
 [[package]]
 name = "windows-link"
 version = "0.101.0"
-source = "git+https://github.com/microsoft/windows-rs.git?branch=master#c5f748eedc3007f2f28c66a2b7b39edbd5eba57e"
+source = "git+https://github.com/microsoft/windows-rs.git?branch=master#b60c45444c6c35b7bf625aaf6d7fa36469906014"
 
 [[package]]
 name = "windows-result"
@@ -1439,7 +1401,7 @@ dependencies = [
 [[package]]
 name = "windows-sys"
 version = "0.101.0"
-source = "git+https://github.com/microsoft/windows-rs.git?branch=master#c5f748eedc3007f2f28c66a2b7b39edbd5eba57e"
+source = "git+https://github.com/microsoft/windows-rs.git?branch=master#b60c45444c6c35b7bf625aaf6d7fa36469906014"
 dependencies = [
  "windows-link 0.101.0",
 ]

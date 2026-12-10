@@ -47,16 +47,15 @@ criterion = "0.8"
 array-init = "=2.1.0"
 itertools = { version = "=0.15.0", default-features = false }
 virtue = "0.0.19"
-template-core = { version = "0.4.0", git = "https://github.com/earthlings-dev/template-rs.git", branch = "main"}
-template-stask = { version = "0.4.0", git = "https://github.com/earthlings-dev/template-rs.git", branch = "main"}
+template-stask = { version = "0.6.1", path = "../template-rs/crates/template-stask"}
 # Panic-free test vocabulary, consumed as an external git crate, tracking the
 # crate's main branch. The version requirement (kept in sync with the crate's own
 # version) keeps it off cargo-deny's wildcard ban; `Cargo.lock` records the
 # resolved commit, refreshed by `just update`.
-strict-test-support = { version = "0.1.1", git = "https://github.com/earthlings-dev/strict-test-support-rs.git", branch = "main"}
-trybuild = { version = "1.0.120", git = "https://github.com/strict-rs/strict-trybuild.git", branch = "strict" }
+strict-test-support = { version = "0.2.0", path = "../strict-standard-rs/crates/strict-test-support"}
+trybuild = { version = "1.0.126", path = "../strict-trybuild"}
 bumpalo = { version = "3.20.4", features = ["collections"] }
-chrono = { version = "0.5", features = ["serde"] }
+chrono = { version = "0.5.0", features = ["serde"], path = "../strict-chrono"}
 glam = { version = "0.34", features = ["serde"] }
 serde_json = { version = "1", default-features = false }
 tempfile = "3.27"
@@ -107,12 +106,32 @@ lto = true
 [patch.crates-io]
 bincode = { path = "." }
 bincode_derive = { path = "derive" }
-chrono = { version = "0.5.0", git = "https://github.com/strict-rs/strict-chrono.git", branch = "strict" }
+js-sys = { version = "0.3.107", path = "../wasm-bindgen/crates/js-sys"}
+proc-macro2 = { version = "1.0.107", path = "../strict-proc-macro"}
+thiserror = { version = "2.1.0", path = "../strict-thiserror"}
+wasm-bindgen = { version = "0.2.130", path = "../wasm-bindgen"}
+web-sys = { version = "0.3.107", path = "../wasm-bindgen/crates/web-sys"}
+"bpaf" = {  version = "0.10.0", path = "../strict-bpaf" }
+"chrono" = {  version = "0.5.0", path = "../strict-chrono" }
+"lock_api" = {  version = "0.5.0", path = "../parking_lot/lock_api" }
+"logos" = {  version = "0.17.0", path = "../strict-logos" }
+"logos-codegen" = {  version = "0.17.0", path = "../strict-logos/logos-codegen" }
+"logos-derive" = {  version = "0.17.0", path = "../strict-logos/logos-derive" }
+"parking_lot" = {  version = "0.13.0", path = "../parking_lot" }
+"parking_lot_core" = {  version = "0.10.0", path = "../parking_lot/core" }
+"rowan" = {  version = "0.17.0", path = "../strict-rowan" }
+"taplo" = {  version = "0.16.0", path = "../strict-taplo/crates/taplo" }
+"thiserror-impl" = {  version = "2.1.0", path = "../strict-thiserror/impl" }
+"trybuild" = {  version = "1.0.126", path = "../strict-trybuild" }
+"wasm-bindgen-macro" = {  version = "0.2.130", path = "../wasm-bindgen/crates/macro" }
+"wasm-bindgen-macro-support" = {  version = "0.2.130", path = "../wasm-bindgen/crates/macro-support" }
+"wasm-bindgen-shared" = {  version = "0.2.130", path = "../wasm-bindgen/crates/shared" }
 
 [patch."https://github.com/strict-rs/strict-bincode"]
 bincode = { path = "." }
 bincode_compatibility = { path = "compatibility" }
 bincode_derive = { path = "derive" }
+bincode-benchmarks = { path = "benchmarks" }
 
 [package.metadata.docs.rs]
 all-features = true

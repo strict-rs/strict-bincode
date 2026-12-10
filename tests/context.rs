@@ -10,6 +10,7 @@ use std::vec::Vec as OwnedVec;
 use bincode::BorrowDecode;
 use bincode::Decode;
 use bincode::Encode;
+use bincode::borrow_decode_from_slice_with_context;
 use bincode::config;
 use bincode::de::BorrowDecoder;
 use bincode::de::Decoder;
@@ -90,13 +91,13 @@ impl<Context> Decode<Context> for ArenaOwned {
   }
 }
 
-/// Results of decoding an enum into a caller-supplied arena.
-type EnumObservation = Result<(OwnedVec<u32>, usize), DecodeError>;
+/// Elements copied out of a caller-supplied arena and the number of input bytes consumed.
+type PayloadObservation = Result<(OwnedVec<u32>, usize), DecodeError>;
 
 /// Keep the native encoder error or the full observed enum decode outcome.
 enum ContextFailure {
   Encode(bincode_error::EncodeError),
-  Decode(Box<PredicateFailure<EnumObservation>>),
+  Decode(Box<PredicateFailure<PayloadObservation>>),
 }
 
 impl Debug for ContextFailure {
@@ -126,6 +127,32 @@ fn decode_with_context() -> Result<(), ContextFailure> {
   .map_err(|failure| ContextFailure::Decode(Box::new(failure)))
 }
 
+/// Decode a container through the borrowed entry point with `arena` as its context.
+fn borrow_container(wire: &[u8], arena: &Bump) -> PayloadObservation {
+  borrow_decode_from_slice_with_context::<_, Container<'_>, _>(wire, config::standard(), arena)
+    .map(|(container, consumed)| (container.vec.0.into_iter().collect(), consumed))
+}
+
+/// Borrowed struct and enum outcomes with the bytes each one's own arena allocated.
+type BorrowedObservation = ([PayloadObservation; 2], [usize; 2]);
+
+#[test]
+fn borrowed_decoding_allocates_in_the_callers_arena() -> Result<(), Box<PredicateFailure<BorrowedObservation>>> {
+  let arenas = [Bump::new(), Bump::new()];
+  let [ref struct_arena, ref enum_arena] = arenas;
+  let structure = borrow_container(&[3, 1, 2, 3], struct_arena);
+  let variant = borrow_decode_from_slice_with_context::<_, EnumContainer<'_>, _>(&[0, 3, 4, 5, 6], config::standard(), enum_arena)
+    .map(|(EnumContainer::Vec(decoded), consumed)| (decoded.0.into_iter().collect(), consumed));
+  let allocated = arenas.each_ref().map(Bump::allocated_bytes);
+  ensure_that(([structure, variant], allocated), "derived borrowed decoders pass the caller's arena to their fields", |observed| {
+    let (ref outcomes, ref arena_bytes) = *observed;
+    matches!(*outcomes, [Ok((ref fields, 4)), Ok((ref elements, 5))] if *fields == [1, 2, 3] && *elements == [4, 5, 6])
+      && arena_bytes.iter().all(|&bytes| bytes > 0)
+  })
+  .map(drop)
+  .map_err(Box::new)
+}
+
 /// The original outcome of the public array decoder after input storage has gone out of scope.
 type ArenaObservation = Result<(ArenaOwned, usize), DecodeError>;
 
@@ -151,15 +178,26 @@ fn decoded_payload_owns_its_arena() -> Result<(), Box<PredicateFailure<impl Debu
   .map_err(Box::new)
 }
 
+/// Owned and borrowed outcomes for the same input with its last element missing.
+type TruncatedObservation = (ArenaObservation, PayloadObservation);
+
+/// Recognize the decoder's own error for input that ends one byte early.
+fn ends_one_byte_early<T>(outcome: &Result<T, DecodeError>) -> bool {
+  matches!(
+    *outcome,
+    Err(DecodeError::UnexpectedEnd {
+      additional: 1
+    })
+  )
+}
+
 #[test]
-fn truncated_arena_payload_preserves_decode_error() -> Result<(), Box<PredicateFailure<ArenaObservation>>> {
-  ensure_that(decode_from_slice(&[3, 1, 2], config::standard()), "a missing arena element returns the original decoder error", |outcome| {
-    matches!(
-      outcome,
-      &Err(DecodeError::UnexpectedEnd {
-        additional: 1
-      })
-    )
+fn truncated_arena_payload_preserves_decode_error() -> Result<(), Box<PredicateFailure<TruncatedObservation>>> {
+  let wire = [3, 1, 2];
+  let owned = decode_from_slice(&wire, config::standard());
+  let borrowed = borrow_container(&wire, &Bump::new());
+  ensure_that((owned, borrowed), "both decode modes return the original error for a missing arena element", |observed| {
+    ends_one_byte_early(&observed.0) && ends_one_byte_early(&observed.1)
   })
   .map(drop)
   .map_err(Box::new)
