@@ -10,12 +10,10 @@ readme = "./README.md"
 description = "Internal compatibility tests for bincode"
 publish = false
 
-[dependencies]
+[dev-dependencies]
 bincode = { workspace = true, features = ["serde"] }
 serde = { workspace = true, features = ["derive"] }
 rand = { workspace = true }
-
-[dev-dependencies]
 strict-test-support.workspace = true
 
 [lints]

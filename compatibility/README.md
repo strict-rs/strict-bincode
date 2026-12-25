@@ -1,44 +1,13 @@
+<!-- Do not edit; generated file. -->
+
 # Bincode compatibility tests
 
-This internal package verifies that bincode's native, serde, and v1-compatible API surfaces produce the same wire output when they use the same configuration. It encodes values across a range of settings, compares the resulting bytes, and then verifies that all three surfaces decode the original value.
+Run `cargo test -p bincode_compatibility` from the repository root. The private compatibility crate uses the local codec. Each `test_same` trial compares the bytes from the Bincode 1 compatibility functions, native encoding, and Serde encoding. The trial also checks that each decoder restores the original value and that decoders reporting a byte count consume the complete input.
 
-## Adding a test case for your project
+## Add a case
 
-To add a test case for your project, follow these steps:
+1. Add a module to `compatibility/src/` and register it alphabetically in `compatibility/src/lib.rs`. For a borrowed example, retain the project link, attribution, and applicable license alongside the fixture.
+2. Follow `compatibility/src/membership.rs` for a randomized fixture. Derive `serde::Serialize`, `serde::Deserialize`, `bincode::Encode`, `bincode::Decode`, `Debug`, and `PartialEq`. Keep the fixture self-contained so each field supports all three codecs.
+3. Pass the fixture to `crate::test_same`. For randomized inputs, use `rand::rng()`, the shared `crate::gen_string` helper where applicable, and `try_for_each` so the first failure retains its input and trial outcomes.
 
-- [ ] Fork the [bincode repository](https://github.com/bincode-org/bincode).
-- [ ] Create a new file at `compatibility/src/<name>.rs`.
-- [ ] Add a link to your project
-- [ ] Add `Licence: MIT OR Apache-2.0` if you agree to distribute your code under this license
-- [ ] Add a `mod <name>;` in the `lib.rs`. Make sure it's alphabetically ordered (check the ordering in your file system).
-- [ ] Add your structs.
-  - Adding references to libraries is not recommended. Libraries do not necessarily implement bincode's native encoding and decoding traits.
-  - If you need references to libraries, consider adding a test case for that library, and then referencing that test.
-- [ ] Make sure structs derive the following traits:
-  - [ ] `serde::Serialize` and `serde::Deserialize`, like normal
-  - [ ] `bincode::Encode` and `bincode::Decode`, for the native API
-  - [ ] `Debug` and `PartialEq`
-
-```rust
-#[derive(Serialize, Deserialize, bincode::Encode, bincode::Decode, Debug, PartialEq)]
-pub struct YourStruct {
-}
-```
-
-- [ ] Use `rand` to be able to generate a random test case for your project.
-  - [ ] For strings there is a helper function in `crate`: `gen_string(rng: &mut impl Rng) -> String`
-- [ ] Add the following code:
-
-```rust
-#[test]
-pub fn test() {
-    let mut rng = rand::rng();
-    for _ in 0..1000 {
-        crate::test_same(<your_rand_function>(&mut rng));
-    }
-}
-```
-
-For examples, see the existing cases in `compatibility/src/`.
-
-- [ ] Open a [pull request](https://github.com/bincode-org/bincode/pulls) with the title `Bincode 1 compatibility: <name of your project>`
+The matrix covers both byte orders with both fixed and variable integer encoding. Compare the three encoders within each configuration. Switching the byte order or integer encoding can change the expected bytes.

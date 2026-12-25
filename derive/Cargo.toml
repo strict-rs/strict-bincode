@@ -1,17 +1,17 @@
 [package]
 name = "bincode_derive"
-publish = ["strict"]
+publish = ["cargo-strict"]
 version.workspace = true
 authors.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-documentation = "https://docs.rs/bincode_derive"
-readme = "./readme.md"
+readme = "README.md"
+include = ["/src/", "/README.md", "/LICENSE.md"]
 categories = ["encoding", "network-programming"]
 keywords = ["binary", "encode", "decode", "serialize", "deserialize"]
-description = "Implementation of #[derive(Encode, Decode)] for bincode"
+description = "Derive Encode, Decode, and BorrowDecode for Bincode 4"
 
 [lib]
 proc-macro = true

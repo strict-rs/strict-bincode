@@ -2,7 +2,9 @@
 
 ```text
 stask/
-|-- Cargo.toml          # depends on the shared template-stask runner
+|-- Cargo.toml          # private workspace, runner dependencies, patches, and lints
+|-- Cargo.lock          # resolved runner graph
+|-- clippy.toml         # runner lint baseline and graph-specific allowances
 |-- README.md           # generated from branch guidance plus local overlays
 |-- AGENTS.md           # generated maintainer guidance
 `-- src/
