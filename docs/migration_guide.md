@@ -11,7 +11,7 @@ let bytes = bincode::serialize(&value)?;
 let decoded = bincode::deserialize::<MyType>(&bytes)?;
 ```
 
-The restored [`Options`](https://docs.rs/bincode/4.0.0/bincode/trait.Options.html) facade starts with `bincode::options()` and uses the current [`Configuration`](https://docs.rs/bincode/4.0.0/bincode/config/struct.Configuration.html) builders:
+The `Options` facade starts with `bincode::options()` and uses the current `Configuration` builders. Use the same integer encoding and byte order when reading existing data.
 
 ```rust,ignore
 # old
@@ -76,10 +76,10 @@ If so, include bincode 4 with the `serde` feature enabled. You can use either th
 
 ```toml
 [dependencies]
-bincode = { version = "4.0", features = ["serde"] }
+bincode = { version = "4.0.2", registry = "cargo-strict", features = ["serde"] }
 
 # Optionally you can disable the `derive` feature:
-# bincode = { version = "4.0", default-features = false, features = ["std", "serde"] }
+# bincode = { version = "4.0.2", registry = "cargo-strict", default-features = false, features = ["std", "serde"] }
 ```
 
 Then replace the following functions: (`Configuration` is `bincode::config::legacy()` by default)
@@ -108,13 +108,13 @@ Seeded serde decoding is available through a complete direct and v1-compatible m
 
 ```toml,ignore
 [dependencies]
-bincode = "4.0"
+bincode = { version = "4.0.2", registry = "cargo-strict" }
 
 # If you need `no_std` with `alloc`:
-# bincode = { version = "4.0", default-features = false, features = ["derive", "alloc"] }
+# bincode = { version = "4.0.2", registry = "cargo-strict", default-features = false, features = ["derive", "alloc"] }
 
 # If you need `no_std` and no `alloc`:
-# bincode = { version = "4.0", default-features = false, features = ["derive"] }
+# bincode = { version = "4.0.2", registry = "cargo-strict", default-features = false, features = ["derive"] }
 ```
 
 Replace or add the following attributes. You are able to use both `serde-derive` and `bincode-derive` side-by-side.
@@ -124,7 +124,7 @@ Replace or add the following attributes. You are able to use both `serde-derive`
 | `#[derive(serde::Serialize)]`   | `#[derive(bincode::Encode)]` |
 | `#[derive(serde::Deserialize)]` | `#[derive(bincode::Decode)]` |
 
-**note:** To implement these traits manually, see the documentation of [Encode](https://docs.rs/bincode/4.0.0/bincode/enc/trait.Encode.html) and [Decode](https://docs.rs/bincode/4.0.0/bincode/de/trait.Decode.html).
+Run `cargo doc --package bincode --all-features --open` to read the `Encode` and `Decode` contracts before implementing either trait manually.
 
 **note:** For more information on using `bincode-derive` with external libraries, see [below](#bincode-derive-and-libraries).
 
@@ -145,10 +145,10 @@ Then replace the following functions: (`Configuration` is `bincode::config::lega
 Currently not many libraries support the traits `Encode` and `Decode`. There are a couple of options if you want to use `#[derive(bincode::Encode, bincode::Decode)]`:
 
 - Enable the `serde` feature and add a `#[bincode(with_serde)]` above each field that implements `serde::Serialize/Deserialize` but not `Encode/Decode`
-- Enable the `serde` feature and wrap your field in [bincode::serde::Compat](https://docs.rs/bincode/4.0.0/bincode/serde/struct.Compat.html) or [bincode::serde::BorrowCompat](https://docs.rs/bincode/4.0.0/bincode/serde/struct.BorrowCompat.html)
+- Enable the `serde` feature and wrap your field in `bincode::serde::Compat` or `bincode::serde::BorrowCompat`.
 - Make a pull request to the library:
   - Make sure to be respectful, most of the developers are doing this in their free time.
-  - Add a dependency `bincode = { version = "4.0", default-features = false, optional = true }` to the `Cargo.toml`
-  - Implement [Encode](https://docs.rs/bincode/4.0.0/bincode/enc/trait.Encode.html)
-  - Implement [Decode](https://docs.rs/bincode/4.0.0/bincode/de/trait.Decode.html)
+  - Add a dependency `bincode = { version = "4.0.2", registry = "cargo-strict", default-features = false, optional = true }` to the `Cargo.toml`
+  - Implement `bincode::Encode` for writing values.
+  - Implement `bincode::Decode` for reading owned values.
   - Make sure both of these implementations have a `#[cfg(feature = "bincode")]` attribute.

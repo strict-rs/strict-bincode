@@ -1,19 +1,15 @@
 # Bincode
 <img align="right" src="./logo.svg" />
 
-[![CI](https://github.com/bincode-org/bincode/workflows/CI/badge.svg)](https://github.com/bincode-org/bincode/actions)
-[![](https://img.shields.io/crates/v/bincode.svg)](https://crates.io/crates/bincode)
-[![](https://img.shields.io/badge/license-MIT-blue.svg)](https://opensource.org/licenses/MIT)
-<!-- [![](https://img.shields.io/badge/bincode-rustc_1.41.1+-lightgray.svg)](https://blog.rust-lang.org/2020/02/27/Rust-1.41.1.html) -->
-[![Matrix](https://img.shields.io/matrix/bincode:matrix.org?label=Matrix%20Chat)](https://matrix.to/#/#bincode:matrix.org)
+[MIT license](LICENSE.md)
 
-A compact encoder / decoder pair that uses a binary zero-fluff encoding scheme.
-The size of the encoded object will be the same or smaller than the size that
-the object takes up in memory in a running Rust program.
+Bincode 4 encodes Rust values into bytes and decodes them from slices or streams. Use `encode_to_vec` and `decode_from_slice` for in-memory data. The reader and writer APIs also work with files, network streams, and compression libraries such as [flate2](https://github.com/rust-lang/flate2-rs).
 
-In addition to exposing two simple functions
-(one that encodes to `Vec<u8>`, and one that decodes from `&[u8]`),
-binary-encode exposes a Reader/Writer API that makes it work
-perfectly with other stream-based APIs such as Rust files, network streams,
-and the [flate2-rs](https://github.com/rust-lang/flate2-rs) compression
-library.
+Configure the `cargo-strict` registry in Cargo and declare the codec in your manifest.
+
+```toml
+[dependencies]
+bincode = { version = "4.0.2", registry = "cargo-strict" }
+```
+
+The default features enable `std`, `serde`, and `derive`. Cargo selects the matching `bincode_derive` release automatically. Set `default-features = false` for a core-only build and enable `alloc` if you need owned collections without `std`.

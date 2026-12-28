@@ -4,7 +4,7 @@
 cargo build                          # build with default features (std, derive, serde)
 cargo build --no-default-features    # build no_std core only
 cargo clippy --workspace --all-targets  # lint the entire workspace
-cargo +nightly fmt --all --check     # check formatting (edition 2024 requires nightly fmt)
+cargo +nightly fmt --all             # format the workspace
 cargo test --workspace               # run all tests
 cargo test --test basic_types        # run a single test file
 cargo test --test issues             # run the issues regression tests

@@ -10,8 +10,9 @@
 //!
 //! # Serde
 //!
-//! Serde is an optional dependency. To use serde, enable the `serde` feature. See
-//! [Features](#features) for more information.
+//! The default feature set enables Serde, derive macros, and the standard library. Disable default
+//! features to build only the core codec. Atomic types are available on targets that provide the
+//! corresponding atomic widths.
 //!
 //! # Features
 //!
@@ -19,9 +20,8 @@
 //! |------|--------|-------------|-----------------------------------------|-----------------------------------------------------------------|-----|
 //! |std   | Yes    | No          |`HashMap` and `HashSet`|`decode_from_std_read` and `encode_into_std_write`|
 //! |alloc | Yes    | No          |All common containers in alloc, like `Vec`, `String`, `Box`|`encode_to_vec`|
-//! |atomic| Yes    | No          |All `Atomic*` integer types, e.g. `AtomicUsize`, and `AtomicBool`||
 //! |derive| Yes    | No          |||Enables the `BorrowDecode`, `Decode` and `Encode` derive macros|
-//! |serde | No     | Yes (MSRV reliant on serde)|`Compat` and `BorrowCompat`, which will work for all types that implement serde's traits|serde-specific encode/decode functions in the [serde] module|Note: There are several [known issues](serde/index.html#known-issues) when using serde and bincode|
+//! |serde | Yes    | Yes (MSRV reliant on serde)|`Compat` and `BorrowCompat`, which will work for all types that implement serde's traits|serde-specific encode/decode functions in the [serde] module|Note: There are several [known issues](serde/index.html#known-issues) when using serde and bincode|
 //!
 //! # Which functions to use
 //!
@@ -70,7 +70,6 @@
 //! [`fs::File`]: std::fs::File
 //! [`net::TcpStream`]: std::net::TcpStream
 
-#![doc(html_root_url = "https://docs.rs/bincode/4.0.0")]
 #![crate_name = "bincode"]
 #![crate_type = "rlib"]
 
