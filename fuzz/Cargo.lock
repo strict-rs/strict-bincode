@@ -102,9 +102,9 @@ dependencies = [
 
 [[package]]
 name = "proc-macro2"
-version = "1.0.113"
+version = "1.0.114"
 source = "sparse+https://cargo-upgrade.snoogans.dev/api/v1/crates/"
-checksum = "99dbd2281d3f635019ec45f72b5a23344f7ae775f04fc58513dbf2a0b7c638df"
+checksum = "6ac19621334b4d75d875bc78d2e38b6d032a6a1b5a34179bf24fdb87802aba6f"
 dependencies = [
  "unicode-ident",
 ]
@@ -162,9 +162,9 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
 name = "syn"
-version = "3.0.14"
+version = "3.0.15"
 source = "sparse+https://cargo-upgrade.snoogans.dev/api/v1/crates/"
-checksum = "8cc54d7db888f777175b6b844e119bf4c732efec302af831b8ed25d98ceecef0"
+checksum = "06d65b93c1f10ea08c4c1876e129dc350558c1dc9df21cc33b0be6ece566fdf4"
 dependencies = [
  "proc-macro2",
  "quote",
