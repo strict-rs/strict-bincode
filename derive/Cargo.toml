@@ -1,6 +1,6 @@
 [package]
 name = "bincode_derive"
-publish = ["cargo-strict"]
+publish = ["cargo-upgrade"]
 version.workspace = true
 authors.workspace = true
 edition.workspace = true

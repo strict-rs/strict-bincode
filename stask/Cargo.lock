@@ -22,9 +22,9 @@ checksum = "6c7a9e344b352bef7873e51ff425c2f90d5aa2a252db2b84289c93ff30beb3d7"
 
 [[package]]
 name = "bitflags"
-version = "2.13.2"
+version = "2.13.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
+checksum = "3b5a669bcc736fea33ebf6dd91582933f8a3a409fec6b08e0a36d401736a86a6"
 
 [[package]]
 name = "block-buffer"
@@ -479,9 +479,9 @@ dependencies = [
 
 [[package]]
 name = "strict-git"
-version = "0.6.0"
+version = "0.7.1"
 source = "sparse+https://cargo-strict.snoogans.dev/api/v1/crates/"
-checksum = "82efcaef4cc4d65f1d3a1d44752a6260ab057d55e999086dde5a3bdbe22ec223"
+checksum = "ce34bd97ee5a4bb43fa373211f60e59f99e75746ae1ca5c9bef70792a86145f0"
 dependencies = [
  "strict-standard",
  "thiserror",
@@ -489,18 +489,18 @@ dependencies = [
 
 [[package]]
 name = "strict-nx"
-version = "0.6.0"
+version = "0.7.1"
 source = "sparse+https://cargo-strict.snoogans.dev/api/v1/crates/"
-checksum = "6f12eb66cd683306ac0310f2db45d66d6da6e57c9e8d9a3ab607ad1990daaa7a"
+checksum = "a53ef622c4a15a989079c4ecdadedb12da66a86089ba561cdffd0f68978e5f86"
 dependencies = [
  "libc",
 ]
 
 [[package]]
 name = "strict-standard"
-version = "0.6.0"
+version = "0.7.1"
 source = "sparse+https://cargo-strict.snoogans.dev/api/v1/crates/"
-checksum = "13c87d96c872cac266dec9762e649a2c9573083e4a7e80489a7344a818053f4f"
+checksum = "5dcc470cc07b1c0c8f2f10e42a109e7edc1761bf254311991200cf3dbf029289"
 dependencies = [
  "nix",
  "rustix",
@@ -514,9 +514,9 @@ dependencies = [
 
 [[package]]
 name = "strict-system-clock"
-version = "0.6.0"
+version = "0.7.1"
 source = "sparse+https://cargo-strict.snoogans.dev/api/v1/crates/"
-checksum = "e1e6992c835626f0f8be465617e7edb80b8b787b171b614426fd34786707e267"
+checksum = "bf400fd93048bfb839b8e9f8505f7978e6ffb7773c1cf8bc7aa6e8ebf3af3ddd"
 dependencies = [
  "libc",
  "moto-rt",
@@ -529,9 +529,9 @@ dependencies = [
 
 [[package]]
 name = "strict-windows"
-version = "0.6.0"
+version = "0.7.1"
 source = "sparse+https://cargo-strict.snoogans.dev/api/v1/crates/"
-checksum = "5434fdbede5ed1ad064db2706b45e0379cc89710273b9423f193ce6887808ef3"
+checksum = "55aa226db8871adc7ce604e1a80e796fbd24c87d9b78c7fff2dc26f324dc4433"
 dependencies = [
  "thiserror",
  "windows-sys 0.101.0",
@@ -564,9 +564,9 @@ dependencies = [
 
 [[package]]
 name = "template-core"
-version = "0.18.0"
+version = "0.21.0"
 source = "sparse+https://cargo-strict.snoogans.dev/api/v1/crates/"
-checksum = "b87372d33d17bb7a574e6ac038bb5c7c682c98ca03b6c24a75d1291872a091aa"
+checksum = "54e41b19642950d5af8fc7a719bf9a70ad2fe16babcacc94427ad5b2c38c48bc"
 dependencies = [
  "anstyle",
  "bpaf",
@@ -589,9 +589,9 @@ dependencies = [
 
 [[package]]
 name = "template-git"
-version = "0.18.0"
+version = "0.21.0"
 source = "sparse+https://cargo-strict.snoogans.dev/api/v1/crates/"
-checksum = "b058c32c6afdabb9d9dc3bffcf8fe89d12aa3cd8e00c80ddacb0e95f360d2804"
+checksum = "b657f9caf018d2007f93ad823e2fc140981479264b97fd28cd2f5b63a3344cdc"
 dependencies = [
  "parking_lot",
  "strict-git",
@@ -602,9 +602,9 @@ dependencies = [
 
 [[package]]
 name = "template-stask"
-version = "0.18.0"
+version = "0.21.0"
 source = "sparse+https://cargo-strict.snoogans.dev/api/v1/crates/"
-checksum = "1caa73435885b686d38d567ff27051c6301184fb42f21225b54a45221bef3367"
+checksum = "da5402de4924f841ff843de8b171c6bcdb73e38f6fdd6f5e85c776a03a030e6c"
 dependencies = [
  "template-core",
  "thiserror",

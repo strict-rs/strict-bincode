@@ -9,7 +9,7 @@ url = "ssh://git@github.com/takumi-earth/rust-template.git"
 branch = "main"
 
 [repository]
-stage = "strict"
+stage = "upgrade"
 
 [ecosystems.cargo.layout]
 kind = "flat"

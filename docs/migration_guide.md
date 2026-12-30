@@ -34,7 +34,7 @@ For new code, prefer `config::standard()` with the native encode/decode function
 
 ## Serialize the payload protected by a lock
 
-With the strict fork's native codecs, acquire the lock in the caller and pass the guarded payload to the encoder. The caller chooses how to handle lock poisoning and how long to hold the guard. If encoding writes to a slow destination, take a snapshot under the lock and release the guard before writing when the application permits it. The previous native lock codecs wrote the payload's bytes, so existing bytes decode directly into the payload type. Construct any new lock in the caller after decoding.
+With Bincode 4's native codecs, acquire the lock in the caller and pass the guarded payload to the encoder. The caller chooses how to handle lock poisoning and how long to hold the guard. If encoding writes to a slow destination, take a snapshot under the lock and release the guard before writing when the application permits it. The previous native lock codecs wrote the payload's bytes, so existing bytes decode directly into the payload type. Construct any new lock in the caller after decoding.
 
 ```rust
 # #[cfg(feature = "std")]
@@ -76,10 +76,10 @@ If so, include bincode 4 with the `serde` feature enabled. You can use either th
 
 ```toml
 [dependencies]
-bincode = { version = "4.0.2", registry = "cargo-strict", features = ["serde"] }
+bincode = { version = "4.0.2", registry = "cargo-upgrade", features = ["serde"] }
 
 # Optionally you can disable the `derive` feature:
-# bincode = { version = "4.0.2", registry = "cargo-strict", default-features = false, features = ["std", "serde"] }
+# bincode = { version = "4.0.2", registry = "cargo-upgrade", default-features = false, features = ["std", "serde"] }
 ```
 
 Then replace the following functions: (`Configuration` is `bincode::config::legacy()` by default)
@@ -108,13 +108,13 @@ Seeded serde decoding is available through a complete direct and v1-compatible m
 
 ```toml,ignore
 [dependencies]
-bincode = { version = "4.0.2", registry = "cargo-strict" }
+bincode = { version = "4.0.2", registry = "cargo-upgrade" }
 
 # If you need `no_std` with `alloc`:
-# bincode = { version = "4.0.2", registry = "cargo-strict", default-features = false, features = ["derive", "alloc"] }
+# bincode = { version = "4.0.2", registry = "cargo-upgrade", default-features = false, features = ["derive", "alloc"] }
 
 # If you need `no_std` and no `alloc`:
-# bincode = { version = "4.0.2", registry = "cargo-strict", default-features = false, features = ["derive"] }
+# bincode = { version = "4.0.2", registry = "cargo-upgrade", default-features = false, features = ["derive"] }
 ```
 
 Replace or add the following attributes. You are able to use both `serde-derive` and `bincode-derive` side-by-side.
@@ -148,7 +148,7 @@ Currently not many libraries support the traits `Encode` and `Decode`. There are
 - Enable the `serde` feature and wrap your field in `bincode::serde::Compat` or `bincode::serde::BorrowCompat`.
 - Make a pull request to the library:
   - Make sure to be respectful, most of the developers are doing this in their free time.
-  - Add a dependency `bincode = { version = "4.0.2", registry = "cargo-strict", default-features = false, optional = true }` to the `Cargo.toml`
+  - Add a dependency `bincode = { version = "4.0.2", registry = "cargo-upgrade", default-features = false, optional = true }` to the `Cargo.toml`
   - Implement `bincode::Encode` for writing values.
   - Implement `bincode::Decode` for reading owned values.
   - Make sure both of these implementations have a `#[cfg(feature = "bincode")]` attribute.

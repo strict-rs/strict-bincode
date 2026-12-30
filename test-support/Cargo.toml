@@ -1,0 +1,23 @@
+[package]
+name = "bincode-test-support"
+description = "Typed assertions and compiler diagnostics for the Bincode workspace"
+publish = false
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords = ["bincode", "testing"]
+categories = ["development-tools::testing"]
+
+[features]
+diagnostics = ["dep:trybuild"]
+
+[dependencies]
+strict-test-support = { version = "0.7.1", registry = "cargo-strict", default-features = false }
+trybuild = { version = "1.0.132", registry = "cargo-strict", optional = true }
+
+[lints]
+workspace = true

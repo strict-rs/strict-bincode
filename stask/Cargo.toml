@@ -23,7 +23,7 @@ path = "src/main.rs"
 resolver = "3"
 
 [dependencies]
-template-stask = { version = "0.18.0", registry = "cargo-strict" }
+template-stask = { version = "0.21.0", registry = "cargo-strict" }
 
 [patch.crates-io]
 proc-macro2 = { version = "1.0.114", registry = "cargo-upgrade" }

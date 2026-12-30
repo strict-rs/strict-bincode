@@ -156,7 +156,7 @@ fn coordinate_pair_and_legacy_vectors_decode_through_native_apis() -> Result<(),
       })
       && cows.as_ref().is_ok_and(|trial_subject| {
         let (ref restored, ref consumed) = *trial_subject;
-        restored == &[Cow::Owned(1), Cow::Owned(2), Cow::Owned(3), Cow::Owned(4)] && *consumed == wire.len()
+        matches!(restored.as_slice(), [Cow::Owned(1), Cow::Owned(2), Cow::Owned(3), Cow::Owned(4)]) && *consumed == wire.len()
       })
   })
   .map(drop)

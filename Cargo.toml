@@ -1,5 +1,5 @@
 [workspace]
-members = ["./", "derive", "compatibility", "benchmarks"]
+members = ["./", "derive", "compatibility", "benchmarks", "test-support"]
 resolver = "3"
 
 [workspace.package]
@@ -19,7 +19,7 @@ readme = "./README.md"
 
 [package]
 name = "bincode"
-publish = ["cargo-strict"]
+publish = ["cargo-upgrade"]
 version.workspace = true
 authors.workspace = true
 include = ["/src/", "/tests/", "/benches/", "/docs/spec.md", "/docs/migration_guide.md", "/README.md", "/LICENSE.md", "/logo.svg"]
@@ -39,25 +39,26 @@ alloc = ["serde?/alloc"]
 derive = ["bincode_derive"]
 
 [workspace.dependencies]
-bincode = { path = ".", version = "4.0.2", registry = "cargo-strict" }
-bincode_derive = { path = "derive", version = "=4.0.2", registry = "cargo-strict" }
+bincode = { path = ".", version = "4.0.2", registry = "cargo-upgrade" }
+bincode_derive = { path = "derive", version = "=4.0.2", registry = "cargo-upgrade" }
 serde = { version = "1.0", default-features = false }
 serde_derive = "1.0"
 rand = "0.10"
 criterion = "0.8"
 array-init = "=2.1.0"
-itertools = { version = "=0.15.0", default-features = false }
+itertools = { version = "=0.16.0", default-features = false }
 virtue = "0.0.19"
-strict-test-support = { version = "0.5.3", registry = "cargo-strict" }
-trybuild = { version = "1.0.130", registry = "cargo-strict" }
+# Keep the assertion imports shared with the strict branch. Cargo omits this
+# versionless development dependency from both published packages.
+strict-test-support = { package = "bincode-test-support", path = "test-support" }
 bumpalo = { version = "3.20.4", features = ["collections"] }
 # The cache round trip serializes a fixed UTC instant. Enabling the local clock
 # would select a second Wasm provider alongside Criterion's plotting backend.
-chrono = { version = "0.5.2", registry = "cargo-strict", default-features = false, features = ["std", "serde"] }
+chrono = { version = "0.4.49", registry = "cargo-upgrade", default-features = false, features = ["std", "serde"] }
 glam = { version = "0.34", features = ["serde"] }
 serde_json = { version = "1", default-features = false }
 tempfile = "3.27"
-uuid = { version = "1.29", features = ["serde"] }
+uuid = { version = "1.30", features = ["serde"] }
 yoke = { version = "0.8.4", default-features = false, features = ["alloc"] }
 
 [dependencies]
@@ -67,8 +68,7 @@ serde = { workspace = true, optional = true }
 
 # Used for tests
 [dev-dependencies]
-strict-test-support.workspace = true
-trybuild.workspace = true
+strict-test-support = { workspace = true, features = ["diagnostics"] }
 yoke.workspace = true
 serde_derive = { workspace = true }
 serde_json = { workspace = true, default-features = false }
